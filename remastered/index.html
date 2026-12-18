@@ -24,6 +24,7 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 #loading { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-items: center; transition: opacity .8s; }
 #loading.done { opacity: 0; pointer-events: none; }
 #loading { align-content: center; gap: 14px; } .lbar { display: block; width: min(320px, 70vw); height: 3px; background: rgba(41,230,255,.15); justify-self: center; } #loadBar { display: block; height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); transition: width .2s; }
+#loadErr { max-width: 40ch; margin: 6px auto 0; text-align: center; color: var(--amber); font-size: 15px; line-height: 1.4; padding: 0 16px; } #btnLite { justify-self: center; } #liteNote { color: var(--amber); font-size: 14px; margin-top: 10px; } .linkbtn { background: none; border: 0; color: var(--cyan); text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }
 #loading div { font-family: var(--f-display); letter-spacing: .5em; color: var(--cyan); font-size: 14px; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: .3 } }
 
@@ -403,7 +404,27 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
 </style>
 
 <canvas id="game"></canvas>
-<div id="loading"><div>LOADING FOUNDRY 9</div><span class="lbar"><i id="loadBar"></i></span></div>
+<div id="loading"><div>LOADING FOUNDRY 9</div><span class="lbar"><i id="loadBar"></i></span>
+  <p id="loadErr" hidden></p><button class="mbtn" id="btnLite" hidden>LOAD LITE VERSION</button></div>
+<div id="ctxLost" class="overlay" hidden><h1>GRAPHICS RESET</h1><p class="hint" style="max-width:46ch;text-align:center;line-height:1.5">Your device ran out of graphics memory and the browser stopped the 3D view. The Lite version uses the original artwork and much less memory.</p><button class="mbtn primary" id="btnLite2">RELOAD IN LITE MODE</button></div>
+<script>
+// Runs before the game code so a failed or stalled start shows a message and a Lite option instead of freezing at 100%.
+(function () {
+  function fail(msg) {
+    var L = document.getElementById('loading'); if (!L || L.classList.contains('done')) return;
+    var e = document.getElementById('loadErr'); e.hidden = false; e.textContent = msg;
+    document.getElementById('btnLite').hidden = false;
+  }
+  window.__ivFail = function (m) { fail('Loading stopped: ' + m); };
+  window.addEventListener('error', function (e) { fail('Loading stopped: ' + (e.message || 'script error')); });
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason; fail('Loading stopped: ' + ((r && r.message) || r || 'unknown error')); });
+  setTimeout(function () { fail('Still loading after 40 seconds. Your device may be struggling with the high-detail assets.'); }, 40000);
+  document.addEventListener('click', function (ev) {
+    var id = ev.target && ev.target.id;
+    if (id === 'btnLite' || id === 'btnLite2') { try { sessionStorage.setItem('iv_lite_once', '1'); } catch (e) { } location.reload(); }
+  });
+})();
+</script>
 <div id="dmgLayer"></div>
 <div id="tagLayer"></div>
 
@@ -420,6 +441,8 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
     <button class="mbtn" id="btnControls">CONTROLS <b>KB+M</b></button>
   </div>
   <p id="touchNote">Touch controls are on: left thumb moves, right thumb looks, and your gun fires by itself when the crosshair is on a hostile. Hold your phone sideways.</p>
+  <p id="assetNote" hidden style="color:var(--dim);font-size:12px;margin-top:8px;max-width:60ch"></p>
+  <p id="liteNote" hidden>LITE MODE (this load only): original artwork. <button class="linkbtn" id="btnHD">Try full graphics</button></p>
   <div class="tfoot"><span>PERSONAL BEST <b id="bestScore">0</b></span><span>CLICK DEPLOY · MOUSE LOCKS TO THE GAME · ESC TO PAUSE</span><span>ART: POLY HAVEN · ROBOT BY QUATERNIUS (CC0)</span></div>
 </section>
 

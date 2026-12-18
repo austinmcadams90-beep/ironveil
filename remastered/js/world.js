@@ -188,13 +188,13 @@ export function buildLevel(def, scene, renderer) {
   }
 
   // ---------- doors ----------
-  const doors = [];
+  const doors = []; let sharedPanel = null;
   const frameMat = darkMat;
   for (const d of R.doors) {
     const alongX = at(d.x - 1, d.y) === 0 && at(d.x + 1, d.y) === 0; // walls left/right -> passage runs along z, panel spans x
     const g = new THREE.Group(); g.position.set(cx(d.x), 0, cz(d.y)); if (!alongX) g.rotation.y = Math.PI / 2; root.add(g);
     const statusMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const panelMat = (REAL && pbr('painted_metal_shutter', 0.5, { color: 0xb8c0c8 })) || new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, color: 0x9aa4b0, metalness: 0.7, roughness: 0.45 });
+    const panelMat = sharedPanel || (sharedPanel = (REAL && pbr('painted_metal_shutter', 0.5, { color: 0xb8c0c8 })) || new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, color: 0x9aa4b0, metalness: 0.7, roughness: 0.45 }));
     const panels = [];
     for (const s of [-1, 1]) {
       const p = new THREE.Group(); g.add(p);
@@ -248,7 +248,8 @@ export function buildLevel(def, scene, renderer) {
         crate.position.set(x0, 0, z0); crate.rotation.y = rot + (rng() - 0.5) * 0.15; root.add(crate);
         const ex = (rot ? sz.z : sz.x) / 2, ez = (rot ? sz.x : sz.z) / 2;
         addCollider(x0 - ex, 0, z0 - ez, x0 + ex, sz.y, z0 + ez, 'prop');
-        if (rng() < 0.5) { const top = prop('old_military_crate', { width: 1.5 }); top.position.set(x0 + (rng() - 0.5) * 0.3, sz.y, z0); top.rotation.y = rot + rng() * 0.4; root.add(top); addCollider(x0 - ex * 0.8, sz.y, z0 - ez * 0.8, x0 + ex * 0.8, sz.y + top.userData.size.y, z0 + ez * 0.8, 'prop'); }
+        const top = rng() < 0.5 ? prop('old_military_crate', { width: 1.5 }) : null;
+        if (top) { top.position.set(x0 + (rng() - 0.5) * 0.3, sz.y, z0); top.rotation.y = rot + rng() * 0.4; root.add(top); addCollider(x0 - ex * 0.8, sz.y, z0 - ez * 0.8, x0 + ex * 0.8, sz.y + top.userData.size.y, z0 + ez * 0.8, 'prop'); }
       } else {
         root.add(solidMesh(x0 - hw, 0, z0 - hd, x0 + hw, 1.25, z0 + hd, crateMat));
         if (!wide && rng() < 0.5) root.add(solidMesh(x0 - 0.65, 1.25, z0 - 0.65, x0 + 0.65, 2.4, z0 + 0.65, crateMat));
@@ -348,7 +349,7 @@ export function buildLevel(def, scene, renderer) {
     for (let i = 0; i < n; i++) {
       const c = take(coverOK); if (!c) return; occ[c[1] * W + c[0]] = 1;
       const x = cx(c[0]) + (rng() - 0.5), z = cz(c[1]) + (rng() - 0.5);
-      if (kind === 'industrial' && REAL) {
+      if (kind === 'industrial' && REAL && ASSETS.models.barrel_03 && ASSETS.models.portable_generator && ASSETS.models.propane_tank) {
         const pick = rng();
         if (pick < 0.45) { for (let k = 0; k < 3; k++) { const b = prop('barrel_03', { height: 1.05 }); b.position.set(x + (k - 1) * 0.72, 0, z + (k % 2) * 0.55); b.rotation.y = rng() * 6; root.add(b); } addCollider(x - 1.1, 0, z - 0.35, x + 1.1, 1.05, z + 0.9, 'prop'); }
         else if (pick < 0.75) { const g = prop('portable_generator', { width: 1.3 }); g.position.set(x, 0, z); g.rotation.y = rng() * 6; root.add(g); addCollider(x - 0.7, 0, z - 0.7, x + 0.7, g.userData.size.y, z + 0.7, 'prop'); const t = prop('propane_tank', { height: 0.8 }); t.position.set(x + 1.0, 0, z + 0.3); root.add(t); }

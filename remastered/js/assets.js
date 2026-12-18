@@ -1,10 +1,25 @@
 // Loads the remaster's real assets: Poly Haven PBR textures, props and HDRI (all CC0) and the CC0
 // "RobotExpressive" animated robot by Quaternius. If anything fails to load, the game falls back to its procedural art.
-import { THREE } from './core.js';
+import { THREE, G } from './core.js';
+
+// Downscale a texture's image (keeps aspect ratio); used on phones to save graphics memory.
+function shrink(t, max) {
+  const img = t && t.image;
+  if (!img || !img.width || Math.max(img.width, img.height) <= max) return;
+  const k = max / Math.max(img.width, img.height), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  t.image = c; t.needsUpdate = true;
+}
+function shrinkAll(max) {
+  const seen = new Set(), one = (t) => { if (t && !seen.has(t)) { seen.add(t); shrink(t, max); } };
+  for (const s of Object.values(ASSETS.tex)) { one(s.map); one(s.normal); one(s.arm); }
+  for (const m of Object.values(ASSETS.models)) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
+}
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
-export const ASSETS = { tex: {}, models: {}, robot: null, hdr: null };
+export const ASSETS = { tex: {}, models: {}, robot: null, hdr: null, failed: [] };
 
 const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', 'rusty_metal_sheet', 'painted_metal_shutter'];
 const MODELS = ['old_military_crate', 'barrel_03', 'propane_tank', 'utility_box_01', 'portable_generator', 'modular_industrial_pipes_01'];
@@ -17,7 +32,17 @@ async function unpack(url) {
   return out.buffer;
 }
 
+// Lite mode lasts for one load only (tapped from the loading screen); it never sticks.
+export const LITE = (() => {
+  try {
+    localStorage.removeItem('iv_lite'); // clear the old sticky setting from earlier builds
+    const once = sessionStorage.getItem('iv_lite_once') === '1';
+    sessionStorage.removeItem('iv_lite_once');
+    return once;
+  } catch (e) { return false; }
+})();
 export async function loadAssets(onProgress = () => { }) {
+  if (LITE) { onProgress(1); return ASSETS; } // Lite mode: original procedural art, far less memory
   const tl = new THREE.TextureLoader(), gl = new GLTFLoader(), hl = new RGBELoader();
   const jobs = [];
   let done = 0;
@@ -28,40 +53,48 @@ export async function loadAssets(onProgress = () => { }) {
 
   for (const name of TEXTURES) {
     track(Promise.all([tex(`assets/textures/${name}/Diffuse.jpg`, true), tex(`assets/textures/${name}/nor_gl.jpg`), tex(`assets/textures/${name}/arm.jpg`)])
-      .then(([map, normal, arm]) => { if (map && normal && arm) ASSETS.tex[name] = { map, normal, arm }; }));
+      .then(([map, normal, arm]) => { if (map && normal && arm) ASSETS.tex[name] = { map, normal, arm }; else ASSETS.failed.push(name + ' texture'); }));
   }
   for (const name of MODELS) {
-    track(gl.loadAsync(`assets/models/${name}/${name}.json`).then((g) => {
+    const url = `assets/models/${name}/${name}.json`;
+    track(gl.loadAsync(url).catch(() => gl.loadAsync(url)).then((g) => {
       const scene = g.scene;
       scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.geometry.userData.shared = true; if (o.material) { o.material.envMapIntensity = 0.9; o.material.userData.shared = true; } } });
       const box = new THREE.Box3().setFromObject(scene);
       ASSETS.models[name] = { scene, size: box.getSize(new THREE.Vector3()), min: box.min.clone() };
-    }).catch(() => { }));
+    }).catch((err) => { ASSETS.failed.push(name); console.warn('IRONVEIL: model failed to load, using simple shapes instead:', name, err); }));
   }
   track(unpack('assets/robot/RobotExpressive.json').then((buf) => gl.parseAsync(buf, 'assets/robot/')).then((g) => {
     // measure after the rig's x100 scale has been applied to the world matrices (precise box follows the skinned vertices)
     g.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(g.scene, true);
     ASSETS.robot = { scene: g.scene, animations: g.animations, height: box.max.y - box.min.y, minY: box.min.y };
-  }).catch(() => { }));
+  }).catch(() => { ASSETS.failed.push('robot enemies'); }));
   track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
     const d = hl.parse(buf);
     const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
     t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true;
     t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; ASSETS.hdr = t;
-  }).catch(() => { }));
+  }).catch(() => { ASSETS.failed.push('night-sky lighting'); }));
 
   await Promise.all(jobs);
+  if (G.touch) shrinkAll(512); // phones: quarter the graphics memory the textures use
   return ASSETS;
 }
 
 // PBR material from a Poly Haven texture set (ARM = ambient occlusion / roughness / metalness packed in R/G/B)
+const texCache = {};
 export function pbr(name, repeat = 1, opts = {}) {
   const s = ASSETS.tex[name];
   if (!s) return null;
-  const c = (t) => { const x = t.clone(); x.repeat.set(repeat, repeat); x.needsUpdate = true; return x; };
+  // one set of GPU textures per texture+tiling, shared by every material that uses it (phones run out of memory otherwise)
+  const key = name + '@' + repeat;
+  const t = texCache[key] || (texCache[key] = (() => {
+    const c = (x0) => { const x = x0.clone(); x.repeat.set(repeat, repeat); x.needsUpdate = true; return x; };
+    return { map: c(s.map), normal: c(s.normal), arm: c(s.arm) };
+  })());
   return new THREE.MeshStandardMaterial({
-    map: c(s.map), normalMap: c(s.normal), aoMap: c(s.arm), roughnessMap: c(s.arm), metalnessMap: c(s.arm),
+    map: t.map, normalMap: t.normal, aoMap: t.arm, roughnessMap: t.arm, metalnessMap: t.arm,
     roughness: 1, metalness: 1, envMapIntensity: 0.8, ...opts,
   });
 }

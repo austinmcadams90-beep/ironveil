@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { loadAssets, ASSETS } from './assets.js';
+import { loadAssets, ASSETS, LITE } from './assets.js';
 import * as A from './audio.js';
 import * as FX from './fx.js';
 import { buildLevel, updateWorld, world } from './world.js';
@@ -41,7 +41,7 @@ const vmCam = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.01, 10
 const composer = new EffectComposer(renderer);
 const rp = new RenderPass(scene, camera); composer.addPass(rp);
 // ambient occlusion (soft contact shadows) on Ultra, desktop only
-const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight); gtao.enabled = false; composer.addPass(gtao);
+const gtao = G.touch ? null : new GTAOPass(scene, camera, innerWidth, innerHeight); if (gtao) { gtao.enabled = false; composer.addPass(gtao); }
 const vp = new RenderPass(vmScene, vmCam); vp.clear = false; vp.clearDepth = true; composer.addPass(vp);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.62, 0.5, 0.86); composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -76,7 +76,7 @@ function applyQuality() {
   composer.setSize(innerWidth, innerHeight);
   bloom.enabled = !(G.touch && q === 0); bloom.strength = q === 0 ? 0.5 : 0.62;
   if (G.moon) G.moon.castShadow = q > 0;
-  gtao.enabled = q === 2 && !G.touch;
+  if (gtao) gtao.enabled = q === 2;
   smaa.enabled = !(G.touch && q === 0);
 }
 
@@ -902,5 +902,9 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
   post.uniforms.uRes.value.set(innerWidth, innerHeight);
 });
-toTitle();
+try { toTitle(); } catch (err) { window.__ivFail && window.__ivFail(err.message || String(err)); throw err; }
 $('loading').classList.add('done');
+// phones can run out of graphics memory; say so instead of showing a frozen screen
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); $('ctxLost').hidden = false; document.exitPointerLock && document.exitPointerLock(); });
+if (ASSETS.failed.length) { const n = $('assetNote'); n.hidden = false; n.textContent = 'Some assets could not load on this device and use the original artwork: ' + ASSETS.failed.join(', '); }
+if (LITE) { $('liteNote').hidden = false; $('btnHD').onclick = () => location.reload(); }
