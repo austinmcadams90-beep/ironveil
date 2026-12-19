@@ -5,6 +5,7 @@ import * as FX from './fx.js';
 import { W } from './weapons.js';
 import { world } from './world.js';
 import { ASSETS } from './assets.js';
+import { MODELS as NEW_MODELS, HIT as NEW_HIT, STYLE as NEW_STYLE, familyMats, bake } from './enemyModels.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 // ---------------- remaster: animated robot enemies (CC0 "RobotExpressive" by Quaternius) ----------------
@@ -384,8 +385,9 @@ export function spawn(typeId, pos, opts = {}) {
   const T = TYPES[typeId];
   const elite = opts.elite ? (typeof opts.elite === 'string' ? ELITES.find(e => e.id === opts.elite) : pick(ELITES)) : null;
   const skin = G.skin || null;
-  const eyeHex = skin ? skin.eye : T.eye;
-  const RB = ASSETS.robot && ROBOT_TYPES[typeId];
+  const NEW = NEW_MODELS[typeId];
+  const eyeHex = NEW ? NEW_STYLE[typeId].eye : skin ? skin.eye : T.eye;
+  const RB = !NEW && ASSETS.robot && ROBOT_TYPES[typeId];
   const bodyCol = RB ? new THREE.Color(RB.color) : new THREE.Color(T.color).multiplyScalar(1.7);
   if (skin && !RB) bodyCol.lerp(new THREE.Color(skin.body), 0.72);
   const mats = {
@@ -395,12 +397,14 @@ export function spawn(typeId, pos, opts = {}) {
     field: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.2, 3.5), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     ghost: new THREE.MeshStandardMaterial({ color: T.color, metalness: 0.9, roughness: 0.2, transparent: true, opacity: 0.35, emissive: new THREE.Color(T.eye), emissiveIntensity: 0.3 }),
   };
+  if (NEW) Object.assign(mats, familyMats(typeId, mats));
   if (elite) { mats.body.color.lerp(new THREE.Color(elite.color), 0.45); mats.body.emissive.set(elite.color).multiplyScalar(0.08); }
   // high-visibility rim light so hostiles pop against the busy arena
   const rimCol = new THREE.Color(elite ? elite.color : T.boss ? 0xff2020 : skin ? skin.rim : 0xff4a20).multiplyScalar(T.boss ? 2.2 : 2.6);
-  addRim(mats.body, rimCol, RB ? 0.28 : 1.0); addRim(mats.dark, rimCol, RB ? 0.22 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
+  addRim(mats.body, rimCol, RB ? 0.28 : NEW ? 0.4 : 1.0); addRim(mats.dark, rimCol, RB ? 0.22 : NEW ? 0.3 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
   const P = {};
-  const group = RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
+  const group = NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
+  if (NEW) bake(typeId, group, mats);
   if (skin && skin.extra) addExtras(skin.extra, P, group, mats, T);
   const diffHp = [0.75, 1, 1.35][G.difficulty];
   const waveHp = 1 + Math.max(0, (G.wave || 1) - 1) * 0.07;
@@ -416,7 +420,7 @@ export function spawn(typeId, pos, opts = {}) {
     alive: true, spawnT: T.flying ? 0.6 : 1.0, center: new THREE.Vector3(), strafe: Math.random() < 0.5 ? -1 : 1, strafeT: rand(1, 3),
     losT: 0, los: false, hoverY: T.flying ? Math.min(rand(3.5, 6.5), flyMax()) : 0, walk: Math.random() * 10, lastHit: -10, children: 0, parent: opts.parent || null,
     burst: 0, aimT: 0, phase: 1, attack: null, attackT: 0, padCd: 0, hitPlayerCd: 0, speedMul: elite?.id === 'swift' ? 1.5 : 1, regenDelay: 0,
-    hitSpheres: (RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
+    hitSpheres: (NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
   };
   if (elite?.id === 'shielded') {
     const bub = new THREE.Mesh(new THREE.SphereGeometry(T.h * 0.65, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 2.5), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));

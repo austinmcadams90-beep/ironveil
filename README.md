@@ -5,7 +5,7 @@ A first-person shooter that runs in the browser (desktop and mobile), built with
 | Folder | What it is |
 |---|---|
 | [`classic/`](classic/) | The full 4-mission campaign: Outer Works, Sublevel 3, Kessel Station and The Core (Overmind boss). Procedural graphics. |
-| [`remastered/`](remastered/) | Mission 1 rebuilt with real assets: scanned PBR materials, props, HDRI moonlight, animated robot enemies, SMAA anti-aliasing and (Ultra) ambient occlusion. More missions to follow. |
+| [`remastered/`](remastered/) | Mission 1 rebuilt with real assets: scanned PBR materials, props, HDRI moonlight, detailed procedural guns and enemies based on original concept art, SMAA anti-aliasing and (Ultra) ambient occlusion. More missions to follow. |
 
 Both versions include 13 weapons, room-by-room encounters, objectives, a local map and pause-screen mission map, recorded sound effects, touch controls with auto-fire on phones, and hidden cheat codes.
 
@@ -31,5 +31,4 @@ Then open http://localhost:8000 in a browser. Everything (including three.js) is
 - Code: written with Claude (Anthropic).
 - [three.js](https://github.com/mrdoob/three.js) r160 — MIT licence (`vendor/three/LICENSE`).
 - Remastered textures, props and HDRI: [Poly Haven](https://polyhaven.com) — CC0.
-- Robot enemy model: "RobotExpressive" by [Tomás Laulhé / Quaternius](https://quaternius.com), modifications by Don McCurdy — CC0.
 - Sound effects: generated with [ElevenLabs](https://elevenlabs.io) sound effects.

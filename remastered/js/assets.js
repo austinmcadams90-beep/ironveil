@@ -1,5 +1,5 @@
-// Loads the remaster's real assets: Poly Haven PBR textures, props and HDRI (all CC0) and the CC0
-// "RobotExpressive" animated robot by Quaternius. If anything fails to load, the game falls back to its procedural art.
+// Loads the remaster's real assets: Poly Haven PBR textures, props and HDRI (all CC0).
+// If anything fails to load, the game falls back to its procedural art.
 import { THREE, G } from './core.js';
 
 // Downscale a texture's image (keeps aspect ratio); used on phones to save graphics memory.
@@ -64,12 +64,6 @@ export async function loadAssets(onProgress = () => { }) {
       ASSETS.models[name] = { scene, size: box.getSize(new THREE.Vector3()), min: box.min.clone() };
     }).catch((err) => { ASSETS.failed.push(name); console.warn('IRONVEIL: model failed to load, using simple shapes instead:', name, err); }));
   }
-  track(unpack('assets/robot/RobotExpressive.json').then((buf) => gl.parseAsync(buf, 'assets/robot/')).then((g) => {
-    // measure after the rig's x100 scale has been applied to the world matrices (precise box follows the skinned vertices)
-    g.scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(g.scene, true);
-    ASSETS.robot = { scene: g.scene, animations: g.animations, height: box.max.y - box.min.y, minY: box.min.y };
-  }).catch(() => { ASSETS.failed.push('robot enemies'); }));
   track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
     const d = hl.parse(buf);
     const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);

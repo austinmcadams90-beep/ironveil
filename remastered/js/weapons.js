@@ -3,6 +3,7 @@ import { G, THREE, rand, clamp, lerp, damp, raycastWorld, makeHit, raySphere } f
 import * as A from './audio.js';
 import * as FX from './fx.js';
 import { ASSETS } from './assets.js';
+import { cached, side, rbox, lathe, tube, cyl, sphere, torus, capsule, put, group, glow, hazardTex, holoTex } from './kit.js';
 
 // ---------------- definitions ----------------
 export const WEAPONS = [
@@ -23,218 +24,373 @@ export const WEAPONS = [
 export const W = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 
 // ---------------- materials ----------------
+// Four art families from the concept sheet:
+//   A military realism (pistol, SMG, rifle, sniper)       B white/teal sci-fi (plasma, cryo)
+//   C industrial foundry (shotgun, launchers, minigun, flamer)   D neon cyberpunk (railgun, tesla)
 let M;
+function texSet(name, rep) {
+  const T = ASSETS.tex[name]; if (!T) return null;
+  const c = (t) => { const x = t.clone(); x.repeat.set(rep, rep); x.needsUpdate = true; return x; };
+  return { map: c(T.map), normal: c(T.normal), arm: c(T.arm) };
+}
 function mats() {
   if (M) return M;
-  const std = (o) => new THREE.MeshStandardMaterial(o);
+  const std = (o) => new THREE.MeshStandardMaterial(o), phys = (o) => new THREE.MeshPhysicalMaterial(o);
+  const plate = texSet('metal_plate_02', 7), rust = texSet('rusty_metal_sheet', 5);
+  const detail = (m, s = 0.5) => { if (plate) { m.normalMap = plate.normal; m.normalScale = new THREE.Vector2(s, s); m.roughnessMap = plate.arm; } return m; };
   M = {
-    metal: std({ color: 0x24272d, metalness: 0.85, roughness: 0.42 }),
-    steel: std({ color: 0x6a717c, metalness: 1, roughness: 0.3 }),
-    poly: std({ color: 0x16181d, metalness: 0.15, roughness: 0.62 }),
-    tan: std({ color: 0x6d5c47, metalness: 0.1, roughness: 0.7 }),
-    olive: std({ color: 0x3f4a33, metalness: 0.2, roughness: 0.6 }),
-    copper: std({ color: 0xb8673a, metalness: 1, roughness: 0.3 }),
-    red: std({ color: 0x8a1a1a, metalness: 0.3, roughness: 0.5 }),
-    glass: std({ color: 0x0a1020, metalness: 1, roughness: 0.05 }),
+    // A: military
+    poly: detail(std({ color: 0x17191d, metalness: 0.1, roughness: 0.66 }), 0.3),
+    tan: detail(std({ color: 0x8c7856, metalness: 0.12, roughness: 0.72 }), 0.3),
+    gun: detail(std({ color: 0x25282d, metalness: 0.85, roughness: 0.42 }), 0.45),
+    steel: detail(std({ color: 0x80868f, metalness: 1, roughness: 0.3 }), 0.3),
+    rubber: std({ color: 0x0c0d0f, metalness: 0, roughness: 0.92 }),
+    lens: phys({ color: 0x1a0606, metalness: 0.3, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 }),
+    // C: industrial
+    rust: rust ? std({ map: rust.map, normalMap: rust.normal, roughnessMap: rust.arm, metalnessMap: rust.arm, metalness: 1, roughness: 1, normalScale: new THREE.Vector2(1.2, 1.2) })
+      : std({ color: 0x6a4630, metalness: 0.7, roughness: 0.75 }),
+    iron: detail(std({ color: 0x2e2b28, metalness: 0.9, roughness: 0.58 }), 0.8),
+    copper: detail(std({ color: 0xc0703c, metalness: 1, roughness: 0.3 }), 0.25),
+    brass: std({ color: 0xc8a050, metalness: 1, roughness: 0.28 }),
+    heated: detail(std({ color: 0x4a3428, metalness: 1, roughness: 0.4, emissive: 0xff4a10, emissiveIntensity: 0.35 }), 0.6),
+    hazard: std({ map: hazardTex(), metalness: 0.35, roughness: 0.62, normalMap: rust ? rust.normal : null }),
+    shell: std({ color: 0x8a1a12, metalness: 0.2, roughness: 0.45 }),
+    // B: sci-fi
+    ceramic: phys({ color: 0xbfc4ca, metalness: 0.02, roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.22 }),
+    graphite: detail(std({ color: 0x2b2e34, metalness: 0.55, roughness: 0.48 }), 0.25),
+    // D: cyberpunk
+    lacquer: phys({ color: 0x08080b, metalness: 0.35, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04 }),
+    chrome: std({ color: 0xdfe4ec, metalness: 1, roughness: 0.07 }),
+    holo: new THREE.MeshBasicMaterial({ map: holoTex(), color: new THREE.Color(1.8, 1.8, 1.8) }),
+    crystal: phys({ color: 0x9a40ff, emissive: 0x7020e0, emissiveIntensity: 1.6, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.82 }),
+    // gloves
+    glove: std({ color: 0x1c1e21, roughness: 0.82, metalness: 0.05 }),
+    sleeve: std({ color: 0x343a2c, roughness: 0.9, metalness: 0 }),
+    knuckle: std({ color: 0x121316, roughness: 0.45, metalness: 0.5 }),
   };
-  // remaster: scanned steel micro-detail on every gun surface
-  const T = ASSETS.tex.metal_plate_02;
-  if (T) for (const k of ['metal', 'steel', 'olive', 'tan', 'poly', 'copper', 'red']) {
-    const m = M[k], n = T.normal.clone(), r = T.arm.clone();
-    n.repeat.set(0.45, 0.45); r.repeat.set(0.45, 0.45); n.needsUpdate = r.needsUpdate = true;
-    m.normalMap = n; m.normalScale = new THREE.Vector2(0.55, 0.55); m.roughnessMap = r; m.roughness = Math.min(1, m.roughness + 0.25); m.needsUpdate = true;
-  }
   return M;
 }
-const glowMat = (hex, k = 3) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k) });
 
-function box(g, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); g.add(m); return m;
+// ---------------- shared parts ----------------
+const _o3 = new THREE.Object3D();
+function picatinny(g, m, z0, z1, y, w = 0.022) {
+  const len = z0 - z1;
+  put(g, rbox(w, 0.007, len, 0.0015), m, 0, y, (z0 + z1) / 2, null, false);
+  const n = Math.max(1, Math.floor(len / 0.011));
+  const im = new THREE.InstancedMesh(cached('tooth' + w, () => new THREE.BoxGeometry(w + 0.003, 0.005, 0.0055)), m, n);
+  for (let i = 0; i < n; i++) { _o3.position.set(0, y + 0.005, z0 - 0.006 - i * 0.011); _o3.updateMatrix(); im.setMatrixAt(i, _o3.matrix); }
+  g.add(im); return im;
 }
-function cyl(g, r1, r2, len, mat, x, y, z, seg = 16, axis = 'z') {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, len, seg), mat);
-  if (axis === 'z') m.rotation.x = Math.PI / 2; else if (axis === 'x') m.rotation.z = Math.PI / 2;
-  m.position.set(x, y, z); g.add(m); return m;
+function rivets(g, m, pts, x, r = 0.0045) { for (const [y, z] of pts) for (const s of [-1, 1]) put(g, cyl(r, r, 0.006, 8, 'x'), m, s * x, y, z, null, false); }
+function guard(g, m, z0, z1, yTop, yBot, r = 0.004) {
+  put(g, tube([[0, yTop, z0], [0, yBot + 0.004, z0 - 0.006], [0, yBot, (z0 + z1) / 2], [0, yBot + 0.006, z1 + 0.004], [0, yTop, z1]], r, 20, 6), m);
 }
-function torus(g, r, t, mat, x, y, z) { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 8, 24), mat); m.position.set(x, y, z); g.add(m); return m; }
+function trigger(g, m, z, y) { put(g, side([[z, y], [z - 0.006, y - 0.012, 0.004], [z - 0.002, y - 0.026, 0.003], [z + 0.006, y - 0.024], [z + 0.004, y - 0.01]], 0.008, { r: 0.002, bevel: 0.001 }), m); }
+function grip(g, m, z, y, ang = 0.28, len = 0.115, w = 0.036) {
+  const gg = group(g, 0, y, z); gg.rotation.x = ang;
+  put(gg, side([[0.026, 0.0, 0.006], [-0.024, 0.0, 0.006], [-0.026, -len * 0.3, 0.012], [-0.022, -len, 0.01], [0.03, -len, 0.01], [0.03, -len * 0.5, 0.02]], w, { r: 0.006, bevel: 0.004 }), m);
+  for (let i = 0; i < 3; i++) put(gg, rbox(w - 0.004, 0.005, 0.014, 0.002), m, 0, -0.03 - i * 0.025, -0.02, [0, 0, 0], false); // finger grooves
+  return gg;
+}
+function dot(g, m, mL, z, y, r = 0.02, len = 0.055, col = 0xff2030) {
+  put(g, lathe([[0, 0], [r * 0.9, 0], [r, 0.006], [r, len - 0.006], [r * 0.9, len], [0, len]], 20), m, 0, y, z + len / 2);
+  put(g, rbox(r * 1.4, 0.016, len * 0.7, 0.003), m, 0, y - r - 0.004, z, null, false);
+  put(g, cyl(r * 0.8, r * 0.8, 0.003, 20, 'z'), mL, 0, y, z - len / 2 - 0.001, null, false);
+  put(g, cyl(r * 0.25, r * 0.25, 0.002, 10, 'z'), glow(col, 4), 0, y, z + len / 2 - 0.004, null, false);
+  put(g, cyl(0.0035, 0.0035, 0.012, 8, 'x'), m, r + 0.004, y, z, null, false);
+  put(g, cyl(0.0035, 0.0035, 0.012, 8, 'y'), m, 0, y + r + 0.004, z, null, false);
+}
+function canister(g, m, mGlow, x, y, z, r, len, axis = 'z') {
+  const c = group(g, x, y, z); if (axis === 'y') c.rotation.x = Math.PI / 2;
+  put(c, cyl(r * 0.78, r * 0.78, len * 0.86, 16, 'z'), mGlow, 0, 0, 0, null, false);
+  for (const s of [-1, 1]) put(c, lathe([[0, 0], [r, 0], [r * 1.05, 0.006], [r * 1.05, len * 0.12], [r * 0.8, len * 0.14], [0, len * 0.14]], 18), m, 0, 0, s * len * 0.5, [0, s > 0 ? 0 : Math.PI, 0]);
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; put(c, cyl(0.0035, 0.0035, len * 0.8, 6, 'z'), m, Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95, 0, null, false); }
+  return c;
+}
+function neon(g, hex, k, x, y, z, w, h, d) { return put(g, rbox(w, h, d, Math.min(w, h) * 0.45, 1), glow(hex, k * 0.55), x, y, z, null, false); }
 
 // ---------------- viewmodels ----------------
 const BUILD = {
+  // ===== A: military =====
   pistol(m) {
     const g = new THREE.Group(), p = {};
-    p.slide = box(g, 0.04, 0.045, 0.21, m.metal, 0, 0.035, -0.06);
-    box(g, 0.036, 0.03, 0.17, m.poly, 0, 0.0, -0.05);
-    box(g, 0.034, 0.11, 0.05, m.poly, 0, -0.06, 0.02, 0.25);
-    box(g, 0.012, 0.03, 0.02, m.poly, 0, -0.025, -0.03);
-    cyl(g, 0.008, 0.008, 0.03, m.steel, 0, 0.035, -0.18);
-    box(g, 0.006, 0.006, 0.006, glowMat(0x40ff80, 4), 0.01, 0.06, 0.03); box(g, 0.006, 0.006, 0.006, glowMat(0x40ff80, 4), -0.01, 0.06, 0.03);
-    box(g, 0.006, 0.008, 0.006, glowMat(0x40ff80, 4), 0, 0.062, -0.15);
-    box(g, 0.041, 0.006, 0.12, glowMat(0xffaa30, 2), 0, 0.02, -0.08);
+    const sl = group(g, 0, 0, -0.06); p.slide = sl;
+    put(sl, side([[0.105, 0.014], [0.105, 0.05, 0.006], [0.094, 0.058, 0.004], [-0.098, 0.058, 0.005], [-0.106, 0.048, 0.004], [-0.106, 0.014]], 0.036, { r: 0.003, bevel: 0.0035 }), m.gun);
+    for (let i = 0; i < 7; i++) for (const s of [-1, 1]) put(sl, rbox(0.002, 0.03, 0.003, 0.0008, 1), m.poly, s * 0.0185, 0.038, 0.098 - i * 0.006, null, false);
+    put(sl, rbox(0.004, 0.014, 0.05, 0.002), m.poly, 0.018, 0.045, -0.005, null, false); // ejection port
+    put(sl, cyl(0.011, 0.011, 0.012, 16, 'z'), m.steel, 0, 0.035, -0.105, null, false);
+    put(sl, cyl(0.005, 0.005, 0.014, 12, 'z'), m.rubber, 0, 0.035, -0.11, null, false);
+    put(sl, rbox(0.012, 0.008, 0.012, 0.002), m.poly, 0, 0.062, 0.09, null, false); put(sl, rbox(0.006, 0.009, 0.008, 0.002), m.poly, 0, 0.062, -0.09, null, false);
+    for (const x of [-0.0035, 0.0035]) put(sl, sphere(0.0018, 6, 4), glow(0x40ff80, 5), x, 0.066, 0.096, null, false);
+    put(sl, sphere(0.002, 6, 4), glow(0x40ff80, 5), 0, 0.067, -0.094, null, false);
+    put(g, side([[0.055, 0.014], [-0.165, 0.014], [-0.167, -0.006, 0.006], [-0.06, -0.012], [0.055, -0.012]], 0.034, { r: 0.004 }), m.poly);
+    picatinny(g, m.poly, -0.08, -0.16, -0.015, 0.02);
+    const gr = grip(g, m.poly, 0.035, -0.004, 0.24, 0.125, 0.034);
+    for (const s of [-1, 1]) put(gr, side([[0.02, -0.02], [-0.016, -0.02], [-0.016, -0.1, 0.006], [0.022, -0.1, 0.006]], 0.004, { r: 0.004, bevel: 0.001 }), m.tan, s * 0.0175, 0, 0, null, false);
+    put(gr, rbox(0.038, 0.012, 0.058, 0.003), m.gun, 0, -0.128, 0.003, null, false);
+    guard(g, m.poly, -0.01, -0.062, -0.01, -0.044); trigger(g, m.steel, -0.03, -0.014);
+    put(g, rbox(0.035, 0.003, 0.1, 0.001), glow(0xffaa30, 1.8), 0, 0.0, -0.09, null, false);
     return { g, p, muzzle: new THREE.Vector3(0, 0.035, -0.2), hip: [0.17, -0.17, -0.38], ads: [0, -0.1, -0.3] };
   },
   smg(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.05, 0.07, 0.28, m.metal, 0, 0.02, -0.08);
-    box(g, 0.052, 0.02, 0.2, m.poly, 0, 0.065, -0.08);
-    p.mag = box(g, 0.03, 0.16, 0.04, m.poly, 0, -0.08, -0.13, -0.12);
-    box(g, 0.035, 0.1, 0.045, m.poly, 0, -0.06, 0.02, 0.3);
-    cyl(g, 0.022, 0.022, 0.14, m.poly, 0, 0.025, -0.29);
-    cyl(g, 0.014, 0.014, 0.18, m.steel, 0, 0.0, 0.14, 8); cyl(g, 0.014, 0.014, 0.18, m.steel, 0, 0.05, 0.14, 8);
-    box(g, 0.02, 0.07, 0.02, m.metal, 0, 0.025, 0.23);
-    box(g, 0.053, 0.008, 0.16, glowMat(0xffd020, 2.5), 0, 0.03, -0.08);
-    box(g, 0.03, 0.03, 0.05, m.metal, 0, 0.09, -0.06); box(g, 0.008, 0.008, 0.003, glowMat(0xff3030, 3), 0, 0.093, -0.035);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.025, -0.37), hip: [0.17, -0.17, -0.36], ads: [0, -0.12, -0.28] };
+    put(g, side([[0.07, 0.058, 0.01], [-0.215, 0.058, 0.008], [-0.225, 0.004, 0.008], [-0.15, -0.014], [-0.06, -0.016], [-0.035, -0.036, 0.004], [0.02, -0.036], [0.07, -0.006, 0.01]], 0.05, { r: 0.006 }), m.gun);
+    put(g, side([[0.04, 0.07], [-0.19, 0.07], [-0.2, 0.052], [0.04, 0.052]], 0.052, { r: 0.004 }), m.tan);
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) put(g, rbox(0.003, 0.016, 0.024, 0.002), m.poly, s * 0.026, 0.022, -0.06 - i * 0.034, null, false);
+    picatinny(g, m.poly, 0.03, -0.17, 0.074, 0.02);
+    put(g, lathe([[0, 0], [0.021, 0], [0.024, 0.006], [0.024, 0.13], [0.02, 0.14], [0.01, 0.146], [0, 0.146]], 20), m.gun, 0, 0.028, -0.222);
+    for (let i = 0; i < 4; i++) put(g, torus(0.0242, 0.0016, 'z', 6, 24), m.poly, 0, 0.028, -0.25 - i * 0.025, null, false);
+    put(g, cyl(0.008, 0.008, 0.004, 12, 'z'), m.rubber, 0, 0.028, -0.37, null, false);
+    const mag = group(g, 0, -0.01, -0.13); mag.rotation.x = -0.1; p.mag = mag;
+    put(mag, side([[0.02, 0], [-0.02, 0], [-0.024, -0.15, 0.005], [0.018, -0.15, 0.005]], 0.03, { r: 0.004 }), m.poly);
+    put(mag, rbox(0.034, 0.012, 0.048, 0.003), m.gun, 0, -0.152, -0.003, null, false);
+    grip(g, m.poly, 0.04, -0.01, 0.3, 0.11, 0.036);
+    guard(g, m.poly, 0.0, -0.05, -0.016, -0.05); trigger(g, m.steel, -0.02, -0.018);
+    put(g, cyl(0.007, 0.007, 0.2, 10, 'z'), m.steel, 0.018, 0.04, 0.16, null, false); put(g, cyl(0.007, 0.007, 0.2, 10, 'z'), m.steel, -0.018, 0.04, 0.16, null, false);
+    put(g, cyl(0.007, 0.007, 0.17, 10, 'z'), m.steel, 0, -0.005, 0.15, null, false);
+    put(g, rbox(0.05, 0.085, 0.022, 0.008), m.rubber, 0, 0.018, 0.265, null, false);
+    dot(g, m.gun, m.lens, -0.04, 0.1, 0.016, 0.045);
+    put(g, sphere(0.003, 6, 4), glow(0xffd020, 5), 0.026, 0.045, 0.03, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.028, -0.37), hip: [0.17, -0.17, -0.36], ads: [0, -0.127, -0.28] };
   },
   rifle(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.055, 0.08, 0.34, m.metal, 0, 0.02, -0.06);
-    box(g, 0.06, 0.07, 0.24, m.olive, 0, 0.02, -0.33);
-    for (let i = 0; i < 5; i++) box(g, 0.062, 0.012, 0.025, m.poly, 0, 0.04, -0.25 - i * 0.04);
-    cyl(g, 0.011, 0.011, 0.2, m.steel, 0, 0.02, -0.55, 10);
-    cyl(g, 0.018, 0.018, 0.05, m.metal, 0, 0.02, -0.65, 10);
-    p.mag = box(g, 0.035, 0.15, 0.06, m.poly, 0, -0.09, -0.12, -0.25);
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.07, 0.03, 0.3);
-    box(g, 0.05, 0.08, 0.2, m.olive, 0, 0.0, 0.2);
-    cyl(g, 0.024, 0.024, 0.14, m.metal, 0, 0.1, -0.06);
-    cyl(g, 0.02, 0.02, 0.005, glowMat(0xff2040, 3), 0, 0.1, -0.135);
-    box(g, 0.02, 0.03, 0.03, m.metal, 0, 0.075, -0.06);
-    box(g, 0.061, 0.006, 0.2, glowMat(0x30e0ff, 2.5), 0, -0.012, -0.33);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.02, -0.68), hip: [0.18, -0.18, -0.38], ads: [0, -0.1, -0.27] };
-  },
-  shotgun(m) {
-    const g = new THREE.Group(), p = {};
-    box(g, 0.06, 0.08, 0.26, m.metal, 0, 0.02, -0.03);
-    cyl(g, 0.02, 0.02, 0.56, m.metal, 0, 0.045, -0.4, 12);
-    cyl(g, 0.017, 0.017, 0.46, m.steel, 0, 0.0, -0.36, 12);
-    p.pump = box(g, 0.065, 0.06, 0.16, m.tan, 0, 0.0, -0.36);
-    for (let i = 0; i < 4; i++) box(g, 0.067, 0.008, 0.01, m.poly, 0, 0.0, -0.3 - i * 0.04);
-    box(g, 0.045, 0.11, 0.05, m.tan, 0, -0.06, 0.08, 0.35);
-    box(g, 0.05, 0.075, 0.24, m.tan, 0, -0.01, 0.24, 0.05);
-    for (let i = 0; i < 4; i++) cyl(g, 0.009, 0.009, 0.04, glowMat(0xff5020, 1.6), 0.036, 0.03 - i * 0.0, -0.02 + i * 0.045, 8, 'y');
-    box(g, 0.008, 0.012, 0.008, glowMat(0xffa020, 4), 0, 0.07, -0.66);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.045, -0.7), hip: [0.18, -0.19, -0.36], ads: [0, -0.115, -0.28] };
+    put(g, side([[0.075, 0.0], [0.075, 0.052, 0.006], [0.06, 0.062, 0.004], [-0.22, 0.062, 0.004], [-0.225, 0.0]], 0.052, { r: 0.004 }), m.gun); // upper
+    put(g, side([[0.065, 0.002], [0.062, -0.03, 0.006], [0.02, -0.036], [-0.015, -0.052, 0.006], [-0.1, -0.052, 0.006], [-0.125, -0.034], [-0.2, -0.026, 0.006], [-0.2, 0.002]], 0.048, { r: 0.004 }), m.gun); // lower
+    put(g, rbox(0.004, 0.018, 0.06, 0.002), m.poly, 0.026, 0.03, -0.03, null, false); // ejection port
+    put(g, cyl(0.007, 0.007, 0.02, 10, 'x'), m.steel, 0.032, 0.036, 0.03, null, false); // forward assist
+    put(g, rbox(0.03, 0.01, 0.018, 0.003), m.gun, 0, 0.066, 0.07, null, false); // charging handle
+    // M-LOK handguard
+    put(g, side([[-0.215, 0.058], [-0.515, 0.058], [-0.53, 0.046], [-0.53, -0.018], [-0.515, -0.03], [-0.215, -0.03]], 0.06, { r: 0.008, bevel: 0.004 }), m.tan);
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) put(g, rbox(0.003, 0.012, 0.032, 0.0045, 1), m.poly, s * 0.0305, 0.016, -0.26 - i * 0.052, null, false);
+    for (let i = 0; i < 4; i++) put(g, rbox(0.012, 0.003, 0.03, 0.004, 1), m.poly, 0, -0.0315, -0.27 - i * 0.06, null, false);
+    picatinny(g, m.poly, 0.07, -0.52, 0.066, 0.022);
+    put(g, lathe([[0.011, 0], [0.011, 0.14]], 14), m.steel, 0, 0.022, -0.52);
+    put(g, lathe([[0, 0], [0.016, 0], [0.018, 0.004], [0.018, 0.056], [0.014, 0.062], [0.006, 0.064], [0, 0.064]], 18), m.gun, 0, 0.022, -0.655);
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) put(g, rbox(0.004, 0.006, 0.01, 0.002), m.rubber, s * 0.016, 0.022, -0.67 - i * 0.015, null, false);
+    put(g, rbox(0.014, 0.05, 0.02, 0.005), m.gun, 0, 0.054, -0.5, null, false); // front sight post
+    const mag = group(g, 0, -0.03, -0.085); mag.rotation.x = -0.18; p.mag = mag;
+    put(mag, side([[0.03, 0], [-0.03, 0], [-0.04, -0.06], [-0.055, -0.13, 0.008], [-0.012, -0.142, 0.008], [0.006, -0.07], [0.03, -0.02]], 0.03, { r: 0.004 }), m.poly);
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) put(mag, rbox(0.002, 0.008, 0.03, 0.002), m.gun, s * 0.0155, -0.03 - i * 0.03, -0.005 - i * 0.008, null, false);
+    grip(g, m.poly, 0.04, -0.03, 0.32, 0.11, 0.038);
+    guard(g, m.gun, 0.02, -0.04, -0.034, -0.064); trigger(g, m.steel, -0.005, -0.035);
+    put(g, lathe([[0.017, 0], [0.017, 0.15]], 16), m.gun, 0, 0.022, 0.21); // buffer tube (runs back)
+    put(g, side([[0.12, 0.042], [0.29, 0.04, 0.008], [0.305, 0.028], [0.305, -0.07, 0.006], [0.275, -0.085, 0.01], [0.2, -0.03], [0.12, -0.006, 0.006]], 0.046, { r: 0.008, bevel: 0.004 }), m.tan);
+    put(g, rbox(0.05, 0.11, 0.016, 0.006), m.rubber, 0, -0.015, 0.31, null, false);
+    dot(g, m.gun, m.lens, -0.04, 0.108, 0.022, 0.06);
+    put(g, rbox(0.004, 0.004, 0.2, 0.0015, 1), glow(0x30e0ff, 2.2), 0.031, 0.0, -0.37, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.022, -0.72), hip: [0.18, -0.18, -0.38], ads: [0, -0.108, -0.27] };
   },
   sniper(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.055, 0.08, 0.4, m.metal, 0, 0.02, -0.06);
-    cyl(g, 0.014, 0.016, 0.62, m.metal, 0, 0.03, -0.56, 12);
-    cyl(g, 0.026, 0.026, 0.12, m.metal, 0, 0.03, -0.9, 10);
-    for (let i = 0; i < 4; i++) box(g, 0.054, 0.004, 0.02, m.poly, 0, 0.03, -0.86 - i * 0.025);
-    cyl(g, 0.032, 0.032, 0.28, m.poly, 0, 0.115, -0.08, 16);
-    cyl(g, 0.04, 0.032, 0.06, m.poly, 0, 0.115, -0.24, 16); cyl(g, 0.038, 0.032, 0.05, m.poly, 0, 0.115, 0.08, 16);
-    cyl(g, 0.034, 0.034, 0.004, glowMat(0x2080ff, 2), 0, 0.115, -0.272, 16);
-    box(g, 0.02, 0.04, 0.03, m.metal, 0, 0.07, -0.0); box(g, 0.02, 0.04, 0.03, m.metal, 0, 0.07, -0.16);
-    p.bolt = cyl(g, 0.008, 0.008, 0.07, m.steel, 0.04, 0.04, 0.04, 8, 'x');
-    p.mag = box(g, 0.04, 0.08, 0.07, m.poly, 0, -0.05, -0.05);
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.07, 0.1, 0.3);
-    box(g, 0.05, 0.09, 0.26, m.tan, 0, -0.01, 0.28); box(g, 0.04, 0.03, 0.12, m.tan, 0, 0.05, 0.26);
-    box(g, 0.056, 0.005, 0.3, glowMat(0x30a0ff, 2.5), 0, -0.02, -0.1);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.97), hip: [0.18, -0.19, -0.38], ads: [0, -0.115, -0.2] };
+    put(g, lathe([[0, 0], [0.022, 0], [0.024, 0.008], [0.024, 0.3], [0.02, 0.32], [0, 0.32]], 20), m.gun, 0, 0.03, 0.12);
+    put(g, side([[0.13, 0.012], [-0.44, 0.012, 0.006], [-0.45, -0.024, 0.006], [-0.1, -0.034], [-0.07, -0.06, 0.006], [0.0, -0.06, 0.006], [0.02, -0.04], [0.13, -0.03]], 0.052, { r: 0.006, bevel: 0.004 }), m.tan);
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) put(g, rbox(0.003, 0.012, 0.03, 0.0045, 1), m.poly, s * 0.0265, -0.006, -0.16 - i * 0.045, null, false);
+    put(g, lathe([[0.017, 0], [0.017, 0.05], [0.014, 0.07], [0.013, 0.72]], 16), m.gun, 0, 0.03, -0.2);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; put(g, rbox(0.003, 0.003, 0.5, 0.001, 1), m.rubber, Math.cos(a) * 0.0145, 0.03 + Math.sin(a) * 0.0145, -0.55, null, false); }
+    put(g, lathe([[0, 0], [0.022, 0], [0.025, 0.005], [0.025, 0.075], [0.02, 0.08], [0, 0.08]], 18), m.gun, 0, 0.03, -0.91);
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) put(g, rbox(0.004, 0.012, 0.012, 0.002), m.rubber, s * 0.023, 0.03, -0.93 - i * 0.02, null, false);
+    // scope
+    put(g, lathe([[0, 0], [0.036, 0], [0.039, 0.01], [0.037, 0.06], [0.022, 0.09], [0.022, 0.22], [0.03, 0.26], [0.04, 0.3], [0.042, 0.36], [0, 0.36]], 24), m.poly, 0, 0.115, 0.12);
+    put(g, cyl(0.034, 0.034, 0.003, 24, 'z'), glow(0x2080ff, 1.6), 0, 0.115, -0.241, null, false);
+    put(g, cyl(0.035, 0.035, 0.002, 24, 'z'), m.lens, 0, 0.115, -0.243, null, false);
+    put(g, cyl(0.014, 0.014, 0.026, 16, 'y'), m.poly, 0, 0.15, -0.035, null, false); put(g, cyl(0.014, 0.014, 0.026, 16, 'x'), m.poly, 0.036, 0.115, -0.035, null, false);
+    for (const z of [0.02, -0.1]) put(g, rbox(0.03, 0.06, 0.02, 0.005), m.gun, 0, 0.078, z, null, false);
+    const bolt = group(g, 0.04, 0.04, 0.04); p.bolt = bolt;
+    put(bolt, cyl(0.005, 0.005, 0.045, 8, 'x'), m.steel, -0.018, 0, 0, null, false); put(bolt, sphere(0.011, 12, 8), m.rubber, 0.006, -0.004, 0, null, false);
+    const mag = group(g, 0, -0.03, -0.05); p.mag = mag;
+    put(mag, rbox(0.042, 0.07, 0.075, 0.004), m.poly, 0, -0.03, 0, null, false);
+    grip(g, m.poly, 0.1, -0.02, 0.35, 0.11, 0.038);
+    guard(g, m.gun, 0.07, 0.015, -0.03, -0.062); trigger(g, m.steel, 0.05, -0.03);
+    put(g, side([[0.13, 0.04], [0.41, 0.036, 0.01], [0.43, 0.02], [0.43, -0.09, 0.008], [0.395, -0.1, 0.01], [0.31, -0.05], [0.2, -0.04], [0.13, -0.02]], 0.046, { r: 0.01, bevel: 0.004 }), m.tan);
+    put(g, rbox(0.04, 0.03, 0.14, 0.008), m.poly, 0, 0.056, 0.28, null, false);
+    put(g, rbox(0.05, 0.13, 0.016, 0.006), m.rubber, 0, -0.03, 0.437, null, false);
+    for (const s of [-1, 1]) put(g, cyl(0.005, 0.005, 0.2, 8, 'z'), m.gun, s * 0.012, -0.034, -0.32, null, false); // folded bipod
+    put(g, rbox(0.004, 0.004, 0.26, 0.0015, 1), glow(0x30a0ff, 2.2), 0.0265, -0.02, -0.12, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.99), hip: [0.18, -0.19, -0.38], ads: [0, -0.115, -0.2] };
   },
-  plasma(m) {
+
+  // ===== C: industrial foundry =====
+  shotgun(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.08, 0.1, 0.36, m.poly, 0, 0.02, -0.06);
-    box(g, 0.07, 0.03, 0.3, m.steel, 0, 0.085, -0.08);
-    cyl(g, 0.03, 0.04, 0.3, m.metal, 0, 0.02, -0.36, 16);
-    p.coils = [];
-    for (let i = 0; i < 4; i++) { const t = torus(g, 0.045, 0.008, glowMat(0x50ff90, 3), 0, 0.02, -0.28 - i * 0.06); p.coils.push(t); }
-    p.cell = cyl(g, 0.025, 0.025, 0.12, glowMat(0x50ff90, 2.5), 0, -0.06, -0.08, 12, 'z');
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.07, 0.04, 0.3);
-    p.vents = [];
-    for (let i = 0; i < 3; i++) { const v = box(g, 0.085, 0.01, 0.04, glowMat(0xff3010, 0.0), 0, 0.05, 0.02 - i * 0.06); p.vents.push(v); }
-    box(g, 0.06, 0.07, 0.15, m.poly, 0, 0.0, 0.2);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.02, -0.53), hip: [0.18, -0.19, -0.4], ads: [0, -0.14, -0.3] };
-  },
-  rocket(m) {
-    const g = new THREE.Group(), p = {};
-    cyl(g, 0.075, 0.075, 0.9, m.olive, 0, 0.05, -0.15, 20);
-    cyl(g, 0.085, 0.085, 0.08, m.metal, 0, 0.05, -0.6, 20); cyl(g, 0.085, 0.085, 0.08, m.metal, 0, 0.05, 0.28, 20);
-    p.head = cyl(g, 0.0, 0.05, 0.12, m.red, 0, 0.05, -0.62, 12);
-    p.head.rotation.x = -Math.PI / 2;
-    box(g, 0.04, 0.12, 0.05, m.poly, 0, -0.07, -0.05, 0.25); box(g, 0.04, 0.1, 0.05, m.poly, 0, -0.06, -0.3, 0.1);
-    box(g, 0.05, 0.06, 0.12, m.metal, -0.09, 0.09, -0.15);
-    box(g, 0.003, 0.03, 0.03, glowMat(0xff2020, 4), -0.09, 0.1, -0.21);
-    p.laser = box(g, 0.015, 0.015, 0.05, glowMat(0xff2020, 2), 0.08, 0.02, -0.4);
-    for (let i = 0; i < 3; i++) box(g, 0.152, 0.01, 0.02, glowMat(0xffa020, 2), 0, 0.05, -0.45 + i * 0.3);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.05, -0.66), hip: [0.2, -0.17, -0.35], ads: [0.05, -0.15, -0.28] };
+    put(g, side([[0.12, 0.074, 0.01], [-0.14, 0.074, 0.008], [-0.15, -0.022, 0.006], [-0.03, -0.03], [0.0, -0.046], [0.08, -0.046], [0.12, -0.012, 0.01]], 0.064, { r: 0.006, bevel: 0.005 }), m.rust);
+    rivets(g, m.iron, [[0.06, 0.1], [0.06, 0.03], [0.06, -0.04], [0.06, -0.11], [-0.012, 0.09], [-0.012, -0.12]], 0.033);
+    put(g, tube([[0.033, 0.07, 0.11], [0.033, 0.07, -0.135], [0.033, -0.018, -0.14]], 0.0028, 20, 5), m.iron); // weld bead
+    put(g, lathe([[0.023, 0], [0.023, 0.48], [0.026, 0.49], [0.026, 0.55], [0, 0.55]], 16), m.iron, 0, 0.046, -0.14);
+    for (let i = 0; i < 6; i++) put(g, torus(0.026, 0.004, 'z', 6, 20), m.copper, 0, 0.046, -0.2 - i * 0.04, null, false);
+    put(g, lathe([[0.027, 0], [0.03, 0.01], [0.03, 0.05], [0.024, 0.06]], 16), m.heated, 0, 0.046, -0.63);
+    put(g, lathe([[0.018, 0], [0.018, 0.44], [0.014, 0.46]], 14), m.iron, 0, 0.0, -0.14);
+    const pump = group(g, 0, 0, -0.36); p.pump = pump;
+    put(pump, side([[0.08, 0.026], [-0.08, 0.026], [-0.086, -0.028], [0.086, -0.028]], 0.072, { r: 0.012, bevel: 0.006 }), m.iron);
+    for (let i = 0; i < 6; i++) put(pump, rbox(0.076, 0.006, 0.01, 0.003), m.rubber, 0, -0.03, -0.06 + i * 0.024, null, false);
+    grip(g, m.iron, 0.11, -0.02, 0.36, 0.11, 0.04);
+    guard(g, m.iron, 0.07, 0.0, -0.04, -0.072); trigger(g, m.steel, 0.045, -0.042);
+    put(g, side([[0.11, 0.05], [0.33, 0.034, 0.012], [0.355, 0.02], [0.355, -0.085, 0.01], [0.32, -0.095, 0.012], [0.2, -0.045], [0.11, -0.032]], 0.052, { r: 0.012, bevel: 0.005 }), m.hazard);
+    put(g, rbox(0.056, 0.13, 0.018, 0.007), m.rubber, 0, -0.03, 0.36, null, false);
+    for (let i = 0; i < 4; i++) { put(g, cyl(0.0095, 0.0095, 0.034, 10, 'y'), m.shell, 0.037, 0.035, -0.06 + i * 0.026, null, false); put(g, cyl(0.0098, 0.0098, 0.01, 10, 'y'), m.brass, 0.037, 0.012, -0.06 + i * 0.026, null, false); put(g, cyl(0.006, 0.006, 0.004, 8, 'y'), glow(0xff6020, 2.2), 0.037, 0.053, -0.06 + i * 0.026, null, false); }
+    put(g, rbox(0.006, 0.05, 0.11, 0.002), m.iron, 0.034, 0.03, -0.02, null, false);
+    put(g, sphere(0.005, 8, 6), glow(0xffa020, 4), 0, 0.075, -0.66, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.046, -0.7), hip: [0.18, -0.19, -0.36], ads: [0, -0.125, -0.28] };
   },
   launcher(m) {
     const g = new THREE.Group(), p = {};
-    p.drum = new THREE.Group(); g.add(p.drum); p.drum.position.set(0, 0.0, -0.12);
-    cyl(p.drum, 0.075, 0.075, 0.16, m.metal, 0, 0, 0, 6);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(p.drum, 0.022, 0.022, 0.165, glowMat(0xffa030, 1.2), Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0, 8); }
-    cyl(g, 0.045, 0.045, 0.32, m.metal, 0, 0.04, -0.35, 14);
-    cyl(g, 0.05, 0.05, 0.03, m.steel, 0, 0.04, -0.51, 14);
-    box(g, 0.05, 0.05, 0.3, m.poly, 0, 0.065, -0.05);
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.08, 0.05, 0.3);
-    box(g, 0.045, 0.08, 0.05, m.poly, 0, -0.06, -0.33);
-    box(g, 0.05, 0.06, 0.2, m.poly, 0, 0.0, 0.2);
-    box(g, 0.004, 0.025, 0.004, glowMat(0xffa030, 4), 0, 0.1, -0.15);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.04, -0.53), hip: [0.19, -0.18, -0.38], ads: [0, -0.15, -0.3] };
+    const drum = group(g, 0, 0, -0.12); p.drum = drum;
+    put(drum, cyl(0.078, 0.078, 0.16, 6, 'z'), m.rust);
+    for (const z of [-0.085, 0.085]) put(drum, cyl(0.082, 0.082, 0.012, 6, 'z'), m.iron, 0, 0, z, null, false);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; put(drum, cyl(0.021, 0.021, 0.004, 12, 'z'), glow(0xff8020, 1.6), Math.cos(a) * 0.046, Math.sin(a) * 0.046, -0.092, null, false); put(drum, cyl(0.004, 0.004, 0.17, 6, 'z'), m.copper, Math.cos(a + 0.52) * 0.07, Math.sin(a + 0.52) * 0.07, 0, null, false); }
+    put(g, lathe([[0.046, 0], [0.046, 0.32]], 18), m.iron, 0, 0.04, -0.2);
+    for (let i = 0; i < 7; i++) put(g, cyl(0.062, 0.062, 0.008, 18, 'z'), m.copper, 0, 0.04, -0.26 - i * 0.032, null, false);
+    put(g, lathe([[0.05, 0], [0.054, 0.01], [0.054, 0.03], [0.048, 0.034]], 18), m.heated, 0, 0.04, -0.5);
+    put(g, side([[0.12, 0.09], [-0.22, 0.09], [-0.22, 0.06], [0.12, 0.06]], 0.05, { r: 0.008 }), m.iron);
+    rivets(g, m.copper, [[0.075, 0.08], [0.075, -0.02], [0.075, -0.18]], 0.026, 0.004);
+    put(g, rbox(0.044, 0.07, 0.05, 0.008), m.iron, 0, -0.07, -0.33, [0.15, 0, 0], false);
+    grip(g, m.iron, 0.1, -0.03, 0.3, 0.11, 0.04);
+    put(g, side([[0.08, 0.04], [0.3, 0.03, 0.01], [0.32, -0.07, 0.01], [0.28, -0.08], [0.16, -0.03], [0.08, -0.02]], 0.05, { r: 0.012 }), m.hazard);
+    canister(g, m.iron, glow(0xff7a20, 2.2), 0.06, 0.03, 0.08, 0.022, 0.12);
+    put(g, sphere(0.004, 6, 4), glow(0xffa030, 5), 0, 0.1, -0.15, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.04, -0.54), hip: [0.19, -0.18, -0.38], ads: [0, -0.15, -0.3] };
   },
-  rail(m) {
+  rocket(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.08, 0.09, 0.32, m.metal, 0, 0.0, 0.0);
-    box(g, 0.018, 0.035, 0.62, m.steel, 0.03, 0.03, -0.42); box(g, 0.018, 0.035, 0.62, m.steel, -0.03, 0.03, -0.42);
-    p.core = box(g, 0.02, 0.012, 0.6, glowMat(0x40b0ff, 1), 0, 0.03, -0.42);
-    p.rings = [];
-    for (let i = 0; i < 5; i++) { const r = torus(g, 0.055, 0.01, glowMat(0x40b0ff, 1), 0, 0.03, -0.2 - i * 0.11); p.rings.push(r); }
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.08, 0.06, 0.3);
-    box(g, 0.06, 0.08, 0.2, m.poly, 0, -0.01, 0.24);
-    cyl(g, 0.03, 0.03, 0.14, m.copper, 0, -0.06, -0.08, 12);
-    box(g, 0.03, 0.04, 0.12, m.metal, 0, 0.07, -0.02); box(g, 0.02, 0.02, 0.003, glowMat(0x40b0ff, 5), 0, 0.075, -0.081);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.74), hip: [0.18, -0.18, -0.38], ads: [0, -0.13, -0.28] };
-  },
-  flame(m) {
-    const g = new THREE.Group(), p = {};
-    box(g, 0.07, 0.08, 0.3, m.metal, 0, 0.03, -0.05);
-    cyl(g, 0.05, 0.05, 0.28, m.red, 0, -0.06, -0.12, 16);
-    cyl(g, 0.052, 0.052, 0.02, m.steel, 0, -0.06, -0.02, 16); cyl(g, 0.052, 0.052, 0.02, m.steel, 0, -0.06, -0.22, 16);
-    cyl(g, 0.02, 0.03, 0.3, m.metal, 0, 0.03, -0.35, 12);
-    cyl(g, 0.035, 0.03, 0.06, m.steel, 0, 0.03, -0.52, 12);
-    p.pilot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), glowMat(0x50a0ff, 4)); p.pilot.position.set(0, 0.0, -0.53); g.add(p.pilot);
-    cyl(g, 0.008, 0.008, 0.25, m.copper, 0.04, 0.0, -0.3, 6); cyl(g, 0.008, 0.008, 0.25, m.copper, -0.04, 0.0, -0.3, 6);
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.08, 0.08, 0.3);
-    box(g, 0.05, 0.07, 0.2, m.poly, 0, 0.0, 0.22);
-    box(g, 0.072, 0.008, 0.1, glowMat(0xff6020, 2.5), 0, 0.06, -0.08);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.56), hip: [0.18, -0.19, -0.38], ads: [0.1, -0.18, -0.36] };
-  },
-  tesla(m) {
-    const g = new THREE.Group(), p = {};
-    box(g, 0.07, 0.09, 0.3, m.metal, 0, 0.0, 0.0);
-    for (let i = 0; i < 6; i++) torus(g, 0.04, 0.012, m.copper, 0, 0.0, -0.18 - i * 0.025);
-    p.orb = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), glowMat(0xb080ff, 3)); p.orb.position.set(0, 0.0, -0.38); g.add(p.orb);
-    p.prongs = [];
-    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + Math.PI / 2; const c = cyl(g, 0.006, 0.01, 0.2, m.steel, Math.cos(a) * 0.05, Math.sin(a) * 0.05, -0.38, 6); p.prongs.push(c); }
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.08, 0.06, 0.3);
-    box(g, 0.05, 0.07, 0.18, m.poly, 0, -0.01, 0.22);
-    cyl(g, 0.02, 0.02, 0.1, glowMat(0xb080ff, 2), 0.045, 0.03, 0.02, 10);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.0, -0.4), hip: [0.18, -0.17, -0.38], ads: [0, -0.12, -0.3] };
-  },
-  cryo(m) {
-    const g = new THREE.Group(), p = {};
-    box(g, 0.07, 0.08, 0.3, m.steel, 0, 0.03, -0.05);
-    p.tanks = [];
-    for (const x of [-0.045, 0.045]) { cyl(g, 0.03, 0.03, 0.22, m.metal, x, -0.05, -0.1, 12); p.tanks.push(cyl(g, 0.022, 0.022, 0.16, glowMat(0x9fe8ff, 2), x, -0.05, -0.1, 12)); }
-    cyl(g, 0.025, 0.05, 0.16, m.metal, 0, 0.03, -0.32, 16);
-    torus(g, 0.05, 0.008, glowMat(0x9fe8ff, 3), 0, 0.03, -0.4);
-    box(g, 0.04, 0.11, 0.05, m.poly, 0, -0.08, 0.08, 0.3);
-    box(g, 0.05, 0.07, 0.18, m.poly, 0, 0.0, 0.22);
-    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.42), hip: [0.18, -0.18, -0.38], ads: [0.08, -0.17, -0.36] };
+    put(g, lathe([[0.075, 0], [0.075, 0.9]], 28), m.rust, 0, 0.05, 0.3);
+    put(g, lathe([[0.06, 0], [0.086, 0], [0.09, 0.02], [0.09, 0.09], [0.07, 0.1]], 28), m.iron, 0, 0.05, -0.5);
+    put(g, lathe([[0.07, 0], [0.09, 0.01], [0.095, 0.08], [0.08, 0.1]], 28), m.iron, 0, 0.05, 0.36);
+    for (const z of [-0.3, -0.05, 0.2]) { put(g, torus(0.077, 0.006, 'z', 6, 32), m.iron, 0, 0.05, z, null, false); }
+    const head = put(g, lathe([[0, 0], [0.052, 0], [0.05, 0.03], [0.03, 0.09], [0.008, 0.12], [0, 0.125]], 18), m.shell, 0, 0.05, -0.56); p.head = head;
+    put(g, tube([[0.07, 0.09, 0.25], [0.085, 0.07, 0.1], [0.085, 0.07, -0.3], [0.07, 0.09, -0.45]], 0.007, 24, 6), m.copper);
+    put(g, rbox(0.05, 0.065, 0.13, 0.008), m.iron, -0.095, 0.095, -0.15, null, false);
+    put(g, rbox(0.003, 0.034, 0.034, 0.002), glow(0xff2020, 3.5), -0.122, 0.1, -0.21, null, false);
+    p.laser = put(g, cyl(0.008, 0.008, 0.05, 10, 'z'), glow(0xff2020, 2), 0.085, 0.0, -0.4, null, false);
+    put(g, rbox(0.03, 0.03, 0.08, 0.006), m.iron, 0.085, 0.0, -0.36, null, false);
+    grip(g, m.iron, -0.04, -0.02, 0.22, 0.12, 0.04);
+    put(g, rbox(0.04, 0.1, 0.05, 0.01), m.iron, 0, -0.06, -0.3, [0.1, 0, 0], false);
+    canister(g, m.iron, glow(0xff7a20, 2.2), -0.085, -0.01, 0.05, 0.026, 0.16);
+    for (const z of [-0.45, -0.15, 0.15]) put(g, rbox(0.155, 0.012, 0.02, 0.004), m.hazard, 0, 0.05, z, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.05, -0.66), hip: [0.2, -0.17, -0.35], ads: [0.05, -0.15, -0.28] };
   },
   minigun(m) {
     const g = new THREE.Group(), p = {};
-    box(g, 0.13, 0.13, 0.3, m.metal, 0, 0, 0.05);
-    p.barrels = new THREE.Group(); p.barrels.position.set(0, 0, -0.1); g.add(p.barrels);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cyl(p.barrels, 0.012, 0.012, 0.62, m.steel, Math.cos(a) * 0.04, Math.sin(a) * 0.04, -0.3, 8); }
-    for (const z of [-0.12, -0.38, -0.58]) cyl(p.barrels, 0.06, 0.06, 0.02, m.metal, 0, 0, z, 16);
-    box(g, 0.1, 0.12, 0.16, m.olive, 0.11, -0.04, 0.05);
-    box(g, 0.03, 0.03, 0.2, m.poly, 0, 0.11, 0.0); box(g, 0.03, 0.06, 0.03, m.poly, 0, 0.085, 0.09); box(g, 0.03, 0.06, 0.03, m.poly, 0, 0.085, -0.09);
-    box(g, 0.04, 0.12, 0.05, m.poly, 0, -0.11, 0.12, 0.3);
-    p.heat = box(g, 0.132, 0.01, 0.1, glowMat(0xff4010, 0), 0, 0.066, -0.05);
+    put(g, side([[0.2, 0.07, 0.02], [-0.08, 0.07, 0.02], [-0.1, 0.0, 0.02], [-0.08, -0.07, 0.02], [0.2, -0.07, 0.02]], 0.13, { r: 0.02, bevel: 0.008 }), m.rust);
+    for (let i = 0; i < 6; i++) put(g, rbox(0.15, 0.13, 0.008, 0.004), m.iron, 0, 0, 0.17 - i * 0.022, null, false); // motor fins
+    rivets(g, m.iron, [[0.05, 0.0], [-0.05, 0.0], [0.05, -0.06], [-0.05, -0.06]], 0.067);
+    const bar = group(g, 0, 0, -0.1); p.barrels = bar;
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; put(bar, lathe([[0.012, 0], [0.012, 0.6], [0.015, 0.61], [0.015, 0.63]], 10), m.steel, Math.cos(a) * 0.04, Math.sin(a) * 0.04, 0); }
+    for (const z of [-0.12, -0.38]) put(bar, cyl(0.062, 0.062, 0.018, 20, 'z'), m.iron, 0, 0, z, null, false);
+    put(bar, lathe([[0.052, 0], [0.064, 0.01], [0.064, 0.05], [0.058, 0.06]], 20), m.heated, 0, 0, -0.56);
+    put(g, cyl(0.07, 0.07, 0.06, 24, 'z'), m.iron, 0, 0, -0.07, null, false);
+    const heat = put(g, rbox(0.134, 0.008, 0.1, 0.003), new THREE.MeshBasicMaterial({ color: 0x000000 }), 0, 0.071, 0.0, null, false); p.heat = heat;
+    put(g, tube([[0.065, -0.02, 0.05], [0.12, -0.06, 0.04], [0.13, -0.11, 0.06]], 0.014, 16, 8), m.copper);
+    put(g, rbox(0.1, 0.11, 0.15, 0.012), m.hazard, 0.13, -0.13, 0.06, null, false);
+    grip(g, m.iron, 0.14, -0.06, 0.3, 0.1, 0.042);
+    canister(g, m.iron, glow(0xff7a20, 2.2), -0.08, 0.04, 0.08, 0.024, 0.16);
     return { g, p, muzzle: new THREE.Vector3(0, 0, -0.72), hip: [0.2, -0.22, -0.42], ads: [0.12, -0.2, -0.38] };
   },
+  flame(m) {
+    const g = new THREE.Group(), p = {};
+    put(g, side([[0.12, 0.075, 0.01], [-0.16, 0.075, 0.01], [-0.18, -0.02, 0.008], [-0.05, -0.03], [0.04, -0.03], [0.12, -0.01, 0.01]], 0.07, { r: 0.008, bevel: 0.005 }), m.rust);
+    rivets(g, m.iron, [[0.06, 0.08], [0.06, -0.02], [0.06, -0.12], [-0.01, -0.15]], 0.036);
+    const ribs = []; for (let i = 0; i <= 12; i++) { const t = i / 12; ribs.push([0.05 + (i % 2 ? 0.012 : 0), t * 0.26]); }
+    put(g, lathe([[0, 0], [0.045, 0], ...ribs, [0.03, 0.27], [0, 0.27]], 24), m.copper, 0, 0.03, -0.18);
+    put(g, lathe([[0.03, 0], [0.034, 0.01], [0.034, 0.08], [0.026, 0.11], [0.02, 0.12]], 18), m.heated, 0, 0.03, -0.44);
+    put(g, torus(0.058, 0.004, 'z', 6, 28), glow(0x60b0ff, 1.4), 0, 0.03, -0.18, null, false);
+    p.pilot = put(g, sphere(0.012, 10, 8), glow(0x50a0ff, 4), 0, 0.0, -0.53, null, false);
+    put(g, cyl(0.004, 0.004, 0.36, 6, 'z'), m.copper, 0, 0.0, -0.36, null, false);
+    canister(g, m.iron, glow(0xff7a20, 2.4), 0, -0.07, -0.08, 0.045, 0.24);
+    put(g, tube([[0.04, -0.05, 0.02], [0.06, 0.0, -0.05], [0.055, 0.03, -0.15]], 0.006, 16, 6), m.copper);
+    put(g, tube([[-0.04, -0.05, 0.02], [-0.06, 0.0, -0.05], [-0.055, 0.03, -0.15]], 0.006, 16, 6), m.copper);
+    grip(g, m.iron, 0.1, -0.02, 0.32, 0.11, 0.04);
+    put(g, side([[0.1, 0.05], [0.32, 0.035, 0.012], [0.34, -0.07, 0.01], [0.3, -0.08], [0.18, -0.035], [0.1, -0.025]], 0.05, { r: 0.012 }), m.hazard);
+    put(g, rbox(0.006, 0.012, 0.09, 0.003), glow(0xff6020, 2.2), 0.036, 0.055, -0.06, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.56), hip: [0.18, -0.19, -0.38], ads: [0.1, -0.18, -0.36] };
+  },
+
+  // ===== B: white/teal sci-fi =====
+  plasma(m) {
+    const g = new THREE.Group(), p = {};
+    put(g, side([[0.25, 0.055, 0.025], [0.06, 0.07, 0.03], [-0.08, 0.075, 0.02], [-0.3, 0.06, 0.02], [-0.34, 0.03, 0.015], [-0.34, -0.015, 0.012], [-0.14, -0.03], [-0.11, -0.06, 0.012], [-0.06, -0.062, 0.012], [-0.035, -0.032], [0.1, -0.032], [0.12, -0.1, 0.012], [0.25, -0.1, 0.03]], 0.074, { r: 0.012, bevel: 0.007, seg: 3 }), m.ceramic);
+    put(g, side([[0.2, -0.04], [-0.3, -0.026], [-0.3, -0.008], [0.2, -0.02]], 0.078, { r: 0.004 }), m.graphite);
+    put(g, rbox(0.004, 0.035, 0.12, 0.006), m.graphite, 0.0385, 0.012, 0.04, null, false); // cell window frame
+    p.cell = put(g, cyl(0.016, 0.016, 0.1, 16, 'z'), glow(0x40ffd8, 2.6), 0.03, 0.012, 0.04, null, false);
+    put(g, lathe([[0.03, 0], [0.034, 0.01], [0.034, 0.18], [0.026, 0.2], [0.018, 0.2]], 20), m.graphite, 0, 0.02, -0.33);
+    p.coils = [];
+    for (let i = 0; i < 4; i++) p.coils.push(put(g, torus(0.038, 0.0055, 'z', 8, 28), glow(0x40ffd8, 2.6), 0, 0.02, -0.37 - i * 0.04, null, false));
+    for (const s of [-1, 1]) neon(g, 0x40ffd8, 2.4, s * 0.039, 0.035, -0.18, 0.003, 0.005, 0.2);
+    p.vents = [];
+    for (let i = 0; i < 3; i++) p.vents.push(put(g, rbox(0.05, 0.006, 0.03, 0.002), new THREE.MeshBasicMaterial({ color: 0x000000 }), 0, 0.072, 0.12 - i * 0.045, null, false));
+    put(g, rbox(0.03, 0.03, 0.06, 0.008), m.graphite, 0, 0.095, -0.08, null, false);
+    put(g, rbox(0.004, 0.026, 0.004, 0.0015), m.graphite, 0.013, 0.123, -0.1, null, false); put(g, rbox(0.004, 0.026, 0.004, 0.0015), m.graphite, -0.013, 0.123, -0.1, null, false);
+    put(g, rbox(0.024, 0.022, 0.002, 0.001), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.6, 1.4), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }), 0, 0.122, -0.1, null, false);
+    put(g, sphere(0.003, 6, 4), glow(0x40ffd8, 5), 0, 0.122, -0.1, null, false);
+    grip(g, m.graphite, -0.05, -0.03, 0.22, 0.09, 0.036);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.02, -0.53), hip: [0.18, -0.19, -0.4], ads: [0, -0.142, -0.3] };
+  },
+  cryo(m) {
+    const g = new THREE.Group(), p = {};
+    put(g, side([[0.2, 0.06, 0.025], [-0.15, 0.07, 0.025], [-0.22, 0.04, 0.015], [-0.22, -0.01, 0.012], [-0.04, -0.025], [0.04, -0.025], [0.2, -0.02, 0.02]], 0.07, { r: 0.012, bevel: 0.007, seg: 3 }), m.ceramic);
+    p.tanks = [];
+    for (const x of [-0.045, 0.045]) {
+      put(g, cyl(0.03, 0.03, 0.22, 16, 'z'), m.graphite, x, -0.05, -0.1, null, false);
+      p.tanks.push(put(g, cyl(0.024, 0.024, 0.2, 16, 'z'), glow(0x9fe8ff, 2), x, -0.05, -0.1, null, false));
+      for (const z of [-0.2, 0.0]) put(g, torus(0.031, 0.004, 'z', 6, 20), m.ceramic, x, -0.05, z, null, false);
+    }
+    put(g, lathe([[0.03, 0], [0.034, 0.02], [0.05, 0.14], [0.054, 0.16], [0.046, 0.17]], 22), m.ceramic, 0, 0.03, -0.24);
+    put(g, torus(0.05, 0.006, 'z', 8, 28), glow(0x9fe8ff, 3), 0, 0.03, -0.405, null, false);
+    for (let i = 0; i < 3; i++) put(g, torus(0.036 + i * 0.004, 0.003, 'z', 6, 24), m.graphite, 0, 0.03, -0.29 - i * 0.03, null, false);
+    for (const s of [-1, 1]) neon(g, 0x9fe8ff, 2.4, s * 0.037, 0.04, -0.02, 0.003, 0.005, 0.18);
+    grip(g, m.graphite, 0.1, -0.02, 0.3, 0.1, 0.036);
+    put(g, side([[0.18, 0.04], [0.3, 0.03, 0.01], [0.32, -0.06, 0.01], [0.28, -0.07], [0.18, -0.02]], 0.05, { r: 0.012 }), m.ceramic);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.42), hip: [0.18, -0.18, -0.38], ads: [0.08, -0.17, -0.36] };
+  },
+
+  // ===== D: neon cyberpunk =====
+  rail(m) {
+    const g = new THREE.Group(), p = {};
+    put(g, side([[0.22, 0.05, 0.004], [0.0, 0.06, 0.002], [-0.14, 0.05, 0.002], [-0.16, -0.01, 0.002], [-0.04, -0.035, 0.002], [0.06, -0.035, 0.002], [0.08, -0.07, 0.004], [0.16, -0.07, 0.004], [0.22, -0.03, 0.004]], 0.08, { r: 0.003, bevel: 0.006 }), m.lacquer);
+    for (const s of [-1, 1]) put(g, side([[-0.12, 0.05], [-0.72, 0.045, 0.004], [-0.72, 0.016, 0.004], [-0.12, 0.012]], 0.016, { r: 0.002, bevel: 0.003 }), m.chrome, s * 0.03, 0, 0);
+    p.core = put(g, rbox(0.016, 0.01, 0.58, 0.004), glow(0x40b0ff, 1), 0, 0.03, -0.42, null, false);
+    p.rings = [];
+    for (let i = 0; i < 5; i++) p.rings.push(put(g, torus(0.046, 0.007, 'z', 6, 6), glow(0x40b0ff, 1), 0, 0.03, -0.22 - i * 0.11, null, false));
+    for (const s of [-1, 1]) { neon(g, 0xff30c0, 3, s * 0.0415, 0.04, 0.05, 0.003, 0.006, 0.26); neon(g, 0x30f0ff, 3, s * 0.0415, -0.02, -0.02, 0.003, 0.004, 0.18); }
+    put(g, rbox(0.002, 0.04, 0.08, 0.001), m.holo, 0.0425, 0.012, 0.11, null, false);
+    put(g, rbox(0.03, 0.04, 0.1, 0.004), m.lacquer, 0, 0.08, 0.0, null, false);
+    put(g, rbox(0.024, 0.028, 0.002, 0.001), glow(0x30f0ff, 1.2), 0, 0.083, -0.051, null, false);
+    grip(g, m.lacquer, 0.12, -0.04, 0.3, 0.1, 0.038);
+    put(g, cyl(0.026, 0.026, 0.14, 16, 'z'), m.crystal, 0, -0.06, -0.06, null, false);
+    for (const z of [-0.13, 0.01]) put(g, cyl(0.03, 0.03, 0.012, 16, 'z'), m.chrome, 0, -0.06, z, null, false);
+    put(g, side([[0.2, 0.04], [0.32, 0.03, 0.004], [0.34, -0.06, 0.004], [0.29, -0.07], [0.2, -0.02]], 0.05, { r: 0.003, bevel: 0.005 }), m.lacquer);
+    neon(g, 0xff30c0, 3, 0, 0.034, 0.27, 0.052, 0.004, 0.1);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.03, -0.74), hip: [0.18, -0.18, -0.38], ads: [0, -0.15, -0.28] };
+  },
+  tesla(m) {
+    const g = new THREE.Group(), p = {};
+    put(g, side([[0.2, 0.05, 0.004], [-0.12, 0.055, 0.003], [-0.16, 0.02, 0.003], [-0.16, -0.03, 0.003], [-0.03, -0.045], [0.06, -0.045], [0.08, -0.08, 0.004], [0.16, -0.08, 0.004], [0.2, -0.03, 0.004]], 0.08, { r: 0.003, bevel: 0.006 }), m.lacquer);
+    for (let i = 0; i < 7; i++) put(g, torus(0.04, 0.009, 'z', 8, 24), i % 2 ? m.chrome : m.copper, 0, 0.0, -0.17 - i * 0.022, null, false);
+    put(g, cyl(0.028, 0.028, 0.16, 16, 'z'), m.crystal, 0, 0.0, -0.24, null, false);
+    p.orb = put(g, sphere(0.034, 18, 14), glow(0xb080ff, 3), 0, 0.0, -0.38, null, false);
+    p.prongs = [];
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + Math.PI / 2; p.prongs.push(put(g, tube([[Math.cos(a) * 0.035, Math.sin(a) * 0.035, -0.31], [Math.cos(a) * 0.06, Math.sin(a) * 0.06, -0.37], [Math.cos(a) * 0.04, Math.sin(a) * 0.04, -0.44]], 0.005, 12, 6), m.chrome)); }
+    for (const s of [-1, 1]) { neon(g, 0xb080ff, 3, s * 0.0415, 0.03, 0.02, 0.003, 0.006, 0.26); neon(g, 0x30f0ff, 3, s * 0.0415, -0.025, -0.05, 0.003, 0.004, 0.16); }
+    put(g, rbox(0.002, 0.04, 0.07, 0.001), m.holo, 0.0425, 0.005, 0.1, null, false);
+    grip(g, m.lacquer, 0.12, -0.05, 0.3, 0.1, 0.038);
+    put(g, side([[0.2, 0.04], [0.3, 0.03, 0.004], [0.32, -0.06, 0.004], [0.27, -0.07], [0.2, -0.02]], 0.05, { r: 0.003, bevel: 0.005 }), m.lacquer);
+    put(g, cyl(0.016, 0.016, 0.1, 12, 'z'), glow(0xb080ff, 2), 0.045, 0.035, 0.02, null, false);
+    return { g, p, muzzle: new THREE.Vector3(0, 0.0, -0.4), hip: [0.18, -0.17, -0.38], ads: [0, -0.12, -0.3] };
+  },
 };
+
+// Gloved firing hand + sleeve, wrapped round the pistol grip.
+function addHand(g, m) {
+  const h = group(g, 0, -0.075, 0.05); h.rotation.x = 0.3;
+  put(h, rbox(0.052, 0.075, 0.07, 0.018), m.glove, 0.0, 0, 0.01, null, false);
+  for (let i = 0; i < 3; i++) put(h, capsule(0.0105, 0.035, 'x'), m.glove, -0.006, 0.018 - i * 0.022, -0.03, null, false);
+  put(h, rbox(0.012, 0.05, 0.04, 0.004), m.knuckle, -0.029, 0.0, -0.022, null, false);
+  put(h, capsule(0.012, 0.03, 'z'), m.glove, 0.024, 0.04, -0.012, [0.3, 0, 0], false); // thumb
+  put(h, rbox(0.054, 0.02, 0.05, 0.006), m.knuckle, 0.0, 0.04, 0.03, null, false);
+  const a = group(g, 0.02, -0.14, 0.24); a.rotation.x = Math.PI / 2 - 0.35;
+  put(a, capsule(0.046, 0.32, 'y'), m.sleeve, 0, 0, 0, null, false);
+  put(a, cyl(0.05, 0.05, 0.05, 16, 'y'), m.glove, 0, 0.17, 0, null, false);
+  put(a, rbox(0.075, 0.12, 0.035, 0.01), m.knuckle, 0, 0.05, -0.04, null, false);
+}
 
 // ---------------- runtime ----------------
 export const arsenal = {
@@ -257,15 +413,9 @@ export function initWeapons(viewScene, viewCam) {
   for (const w of WEAPONS) {
     const b = BUILD[w.id](m);
     b.g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-    // gloves
-    const glove = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.8, metalness: 0.1 });
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.09), glove); hand.position.set(0, -0.07, 0.04); hand.rotation.x = 0.3; b.g.add(hand);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.4, 10), new THREE.MeshStandardMaterial({ color: 0x2e3326, roughness: 0.85 }));
-    arm.rotation.x = Math.PI / 2 - 0.35; arm.position.set(0.02, -0.14, 0.24); b.g.add(arm);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.12), new THREE.MeshStandardMaterial({ color: 0x14161a, metalness: 0.4, roughness: 0.5 }));
-    pad.position.set(0.02, -0.1, 0.2); pad.rotation.x = -0.35; b.g.add(pad);
+    addHand(b.g, m);
     if (b.p.mag) b.p.mag.userData.y0 = b.p.mag.position.y;
-    b.hip[2] -= 0.13; b.hip[1] -= 0.015; b.hip[0] += 0.02; b.ads[2] -= 0.05;
+    b.hip[2] -= 0.2; b.hip[1] -= 0.01; b.hip[0] += 0.025; b.ads[2] -= 0.05;
     b.g.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 0.75; });
     b.g.visible = false; vmRoot.add(b.g);
     arsenal.models[w.id] = b;
@@ -278,7 +428,7 @@ export function initWeapons(viewScene, viewCam) {
   muzzleFlash.visible = false; vmRoot.add(muzzleFlash);
   muzzleLight = new THREE.PointLight(0xffaa55, 0, 3, 2); vmRoot.add(muzzleLight);
   const vl = new THREE.DirectionalLight(0xc8d0ff, 1.4); vl.position.set(-1, 2, 1); vmScene.add(vl);
-  const vl2 = new THREE.DirectionalLight(0xff7aa0, 0.6); vl2.position.set(2, -0.5, -1); vmScene.add(vl2);
+  const vl2 = new THREE.DirectionalLight(0xffa070, 0.45); vl2.position.set(2, -0.5, -1); vmScene.add(vl2);
   vmScene.add(new THREE.HemisphereLight(0x8a8cc0, 0x2a2018, 0.7));
   laserDot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.3, 0.3) }));
   laserDot.visible = false; G.scene.add(laserDot);
