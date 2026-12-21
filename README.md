@@ -2,6 +2,8 @@
 
 A first-person shooter that runs in the browser (desktop and mobile), built with [three.js](https://threejs.org/).
 
+**Play now:** https://austinmcadams90-beep.github.io/ironveil/ ([remastered](https://austinmcadams90-beep.github.io/ironveil/remastered/) · [classic](https://austinmcadams90-beep.github.io/ironveil/classic/))
+
 | Folder | What it is |
 |---|---|
 | [`classic/`](classic/) | The full 4-mission campaign: Outer Works, Sublevel 3, Kessel Station and The Core (Overmind boss). Procedural graphics. |

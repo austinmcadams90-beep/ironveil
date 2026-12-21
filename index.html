@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IRONVEIL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #07090d; --panel: #0f141c; --line: #233044; --text: #dbe6f2; --dim: #8394a8; --accent: #3fd8ff; --warm: #ff8a3a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 50% 0%, #1b2436 0%, var(--bg) 65%); color: var(--text);
+    font-family: Rajdhani, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+  main { width: 100%; max-width: 760px; text-align: center; }
+  h1 { font-size: clamp(48px, 12vw, 96px); letter-spacing: 0.22em; margin: 0 0 4px; padding-left: 0.22em; font-weight: 700;
+    text-shadow: 0 0 24px rgba(63, 216, 255, 0.45); }
+  .sub { color: var(--dim); letter-spacing: 0.3em; text-transform: uppercase; font-size: 14px; margin-bottom: 40px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  a.card { display: block; text-align: left; text-decoration: none; color: inherit; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 22px 22px 20px; transition: border-color .15s, transform .15s; }
+  a.card:hover, a.card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
+  a.card.warm:hover, a.card.warm:focus-visible { border-color: var(--warm); }
+  .tag { font-size: 12px; letter-spacing: 0.25em; color: var(--accent); text-transform: uppercase; }
+  .warm .tag { color: var(--warm); }
+  h2 { margin: 6px 0 8px; font-size: 28px; letter-spacing: 0.08em; }
+  p { margin: 0; color: var(--dim); font-size: 16px; line-height: 1.4; }
+  .go { margin-top: 16px; font-weight: 700; letter-spacing: 0.2em; font-size: 14px; }
+  footer { margin-top: 36px; color: var(--dim); font-size: 14px; }
+  footer a { color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>IRONVEIL</h1>
+  <div class="sub">Browser first-person shooter</div>
+  <div class="grid">
+    <a class="card" href="remastered/">
+      <div class="tag">Remastered</div>
+      <h2>Mission 1</h2>
+      <p>Outer Works rebuilt with scanned materials, moonlit lighting and detailed guns and enemies.</p>
+      <div class="go">PLAY ▸</div>
+    </a>
+    <a class="card warm" href="classic/">
+      <div class="tag">Classic</div>
+      <h2>Full campaign</h2>
+      <p>All four missions, from Outer Works down to The Core, with the original procedural graphics.</p>
+      <div class="go">PLAY ▸</div>
+    </a>
+  </div>
+  <footer>Desktop: mouse and keyboard. Phone: touch controls with auto-fire. · <a href="https://github.com/austinmcadams90-beep/ironveil">Source</a></footer>
+</main>
+</body>
+</html>
