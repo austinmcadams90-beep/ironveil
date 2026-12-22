@@ -130,6 +130,73 @@ const FIT = {
   minigun: { center: [0, -0.02, -0.14], length: 0.8, hip: [0.22, -0.24, -0.42], muzzleUp: 0.0, turn: -Math.PI / 2 },
   rail: { center: [0, 0.0, -0.12], length: 0.85, muzzle: [0, 0.02, -0.54], hip: [0.19, -0.2, -0.37], ads: [0, -0.15, -0.3], flip: true, selfLit: 0.6 },
 };
+// Moving parts for generated models. Each model is one solid mesh, so a part is cut out of it by region:
+// u runs muzzle (0) -> rear (1), v runs bottom (0) -> top (1), measured on the fitted model's bounding box.
+// Triangles whose centre falls in the region move into their own group, which the normal animation code drives.
+const PARTS = {
+  pistol: { cut: { slide: [[0.0, 0.95], [0.72, 1.0]] } },
+  smg: { cut: { mag: [[0.42, 0.54], [0.0, 0.5]] } },
+  rifle: { cut: { mag: [[0.46, 0.61], [0.0, 0.48]] } },
+  shotgun: { cut: { pump: [[0.27, 0.59], [0.3, 0.53]] } },
+  launcher: { cut: { drum: [[0.17, 0.63], [0.3, 1.0]] } },
+  minigun: { cut: { barrels: [[0.0, 0.37], [0.46, 0.95]] } },
+  tesla: { coils: { u: [0.09, 0.39], v: [0.55, 0.86], n: 5 } },
+  cryo: { tank: { u: [0.29, 0.69], v: [0.79, 1.0] } },
+  rail: { core: { u: 0.6, v: 0.45, r: 0.022 }, rings: { u: [0.05, 0.3], v: 0.45, r: 0.03, n: 4 } },
+  flame: { pilot: true },
+};
+const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
+function cutPart(g, root, lo, hi) {
+  const part = new THREE.Group(), taken = [];
+  const meshes = []; root.traverse((o) => { if (o.isMesh && o.geometry.index) meshes.push(o); });
+  for (const m of meshes) {
+    const geo = m.geometry, idx = geo.index.array, pos = geo.attributes.position, M = m.matrixWorld;
+    const keep = [], take = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      _pa.fromBufferAttribute(pos, idx[t]).applyMatrix4(M);
+      _pb.fromBufferAttribute(pos, idx[t + 1]).applyMatrix4(M);
+      _pc.fromBufferAttribute(pos, idx[t + 2]).applyMatrix4(M);
+      const cy = (_pa.y + _pb.y + _pc.y) / 3, cz = (_pa.z + _pb.z + _pc.z) / 3;
+      (cy >= lo.y && cy <= hi.y && cz >= lo.z && cz <= hi.z ? take : keep).push(idx[t], idx[t + 1], idx[t + 2]);
+    }
+    if (!take.length) continue;
+    const sub = (list) => { const n = new THREE.BufferGeometry(); for (const k in geo.attributes) n.setAttribute(k, geo.attributes[k]); n.setIndex(list); n.boundingSphere = geo.boundingSphere; n.boundingBox = geo.boundingBox; n.userData.shared = true; return n; };
+    m.geometry = sub(keep);
+    const pm = new THREE.Mesh(sub(take), m.material); pm.matrixAutoUpdate = false; pm.userData.M = M.clone();
+    taken.push(pm);
+  }
+  part.position.set(0, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2); g.add(part); part.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(part.matrixWorld).invert();
+  for (const pm of taken) { pm.matrix.multiplyMatrices(inv, pm.userData.M); part.add(pm); }
+  return part;
+}
+function addParts(id, g, pivot, p) {
+  const P = PARTS[id]; if (!P) return;
+  g.updateMatrixWorld(true);
+  const fb = new THREE.Box3().setFromObject(pivot), H = fb.max.y - fb.min.y, L = fb.max.z - fb.min.z, cx = (fb.min.x + fb.max.x) / 2;
+  const Y = (v) => fb.min.y + v * H, Z = (u) => fb.min.z + u * L;
+  for (const [name, [[u0, u1], [v0, v1]]] of Object.entries(P.cut || {}))
+    p[name] = cutPart(g, pivot, new THREE.Vector3(0, Y(v0), Z(u0)), new THREE.Vector3(0, Y(v1), Z(u1)));
+  if (p.slide) p.slide.userData.z0 = p.slide.position.z;
+  if (p.pump) p.pump.userData.z0 = p.pump.position.z;
+  if (P.coils) { // glowing windings between the copper coils; they flare as the projector heats up
+    const c = P.coils, r = (c.v[1] - c.v[0]) * H / 2;
+    p.coils = [];
+    for (let i = 0; i < c.n; i++) p.coils.push(put(g, torus(r * 1.04, 0.0035, 'z', 6, 28), glow(0x40ffd8, 2.6), cx, Y((c.v[0] + c.v[1]) / 2), Z(c.u[0] + (c.u[1] - c.u[0]) * (i + 0.5) / c.n), null, false));
+  }
+  if (P.tank) { // coolant canister: soft additive glow over the glass
+    const t = P.tank, r = (t.v[1] - t.v[0]) * H / 2 * 0.8, len = (t.u[1] - t.u[0]) * L;
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.8, 2.2), transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
+    p.tanks = [put(g, cyl(r, r, len * 0.9, 20, 'z'), m, cx, Y((t.v[0] + t.v[1]) / 2), Z((t.u[0] + t.u[1]) / 2), null, false)];
+  }
+  if (P.core) { // railgun: charge core and accelerator rings that brighten and spin while charging
+    p.core = put(g, sphere(P.core.r, 16, 12), glow(0x40b0ff, 1), cx, Y(P.core.v), Z(P.core.u), null, false);
+    const R = P.rings; p.rings = [];
+    for (let i = 0; i < R.n; i++) p.rings.push(put(g, torus(R.r, 0.004, 'z', 6, 6), glow(0x40b0ff, 1), cx, Y(R.v), Z(R.u[0] + (R.u[1] - R.u[0]) * i / (R.n - 1)), null, false));
+  }
+  return fb;
+}
+
 function modelGun(id) {
   const F = FIT[id], src = ASSETS.guns[id].scene;
   const g = new THREE.Group(), p = {};
@@ -146,13 +213,16 @@ function modelGun(id) {
   mdl.position.sub(c); pivot.add(mdl); pivot.position.set(...F.center); g.add(pivot);
   if (F.glow) { // the canister is opaque in the model, so lay a soft additive glow over it
     const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(F.glow.color).multiplyScalar(1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
-    put(g, cyl(F.glow.r, F.glow.r, F.glow.len, 20, 'z'), gm, ...F.glow.pos, null, false);
+    p.glow = put(g, cyl(F.glow.r, F.glow.r, F.glow.len, 20, 'z'), gm, ...F.glow.pos, null, false);
   }
   // defaults worked out from the model's size: sights line up with the camera when aiming, flash at the front tip
   const halfH = size.y * k / 2, halfL = size.z * k / 2;
   const muzzle = F.muzzle || [0, F.center[1] + halfH * (F.muzzleUp ?? 0.25), F.center[2] - halfL];
   const ads = F.ads || [0, -(F.center[1] + halfH) + (F.adsDrop ?? 0), -0.3];
   const hip = F.hip || [0.19, -0.2, -0.37];
+  addParts(id, g, pivot, p);
+  if (p.glow && p.pump) { p.glow.position.sub(p.pump.position); p.pump.add(p.glow); }
+  if (PARTS[id] && PARTS[id].pilot) p.pilot = put(g, sphere(0.012, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.4, 4), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }), muzzle[0], muzzle[1], muzzle[2] + 0.01, null, false);
   return { g, p, muzzle: new THREE.Vector3(...muzzle), hip: [...hip], ads: [...ads], model: true };
 }
 // A fresh copy of a weapon's model, for the armory viewer on the pause screen.
@@ -990,9 +1060,9 @@ export function updateWeapons(dt, input) {
   // melee
   if (arsenal.melee > 0) { const t = 1 - arsenal.melee / 0.45, e = Math.sin(t * Math.PI); x -= e * 0.18; z -= e * 0.18; ry += e * 0.9; rz -= e * 0.4; }
   // pump/bolt
-  if (b.p.pump) b.p.pump.position.z = -0.36 + Math.sin(clamp(1 - arsenal.pumpT / 0.55, 0, 1) * Math.PI) * 0.09 * (arsenal.pumpT > 0 ? 1 : 0);
+  if (b.p.pump) b.p.pump.position.z = (b.p.pump.userData.z0 ?? -0.36) + Math.sin(clamp(1 - arsenal.pumpT / 0.55, 0, 1) * Math.PI) * 0.09 * (arsenal.pumpT > 0 ? 1 : 0);
   if (b.p.bolt) { const e = arsenal.pumpT > 0 ? Math.sin((1 - arsenal.pumpT / 0.9) * Math.PI) : 0; b.p.bolt.position.z = 0.04 + e * 0.08; rz += e * 0.15; }
-  if (b.p.slide) b.p.slide.position.z = -0.06 + Math.max(0, arsenal.cooldown) * 0.4;
+  if (b.p.slide) b.p.slide.position.z = (b.p.slide.userData.z0 ?? -0.06) + Math.max(0, arsenal.cooldown) * 0.4;
   if (b.p.barrels) b.p.barrels.rotation.z += dt * arsenal.spin * 50;
   if (b.p.heat) b.p.heat.material.color.setRGB(arsenal.spin * 3, arsenal.spin * 0.6, 0);
   if (b.p.coils) b.p.coils.forEach((c, i) => { c.material.color.setRGB(0.3 + arsenal.heat * 4, 3 - arsenal.heat * 2.5, 0.9 - arsenal.heat * 0.8); c.scale.setScalar(1 + Math.sin(G.time * 10 + i) * 0.05); });
