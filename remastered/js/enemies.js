@@ -68,7 +68,8 @@ const TRIPO = {
   ripper:     { model: 'ripper', h: 1.25, quad: true },
   volatile:   { model: 'ripper', h: 0.85, quad: true, core: true, tint: 0xff7020 },
 };
-const CLIP_STATE = { idle: 'Idle', walk: 'Walking', run: 'Running', shoot: 'Punch', slash: 'Punch', fall: 'Death', 'preset:quadruped:walk': 'Walking' };
+// Tripo's 'shoot' preset is a dive into a sideways kneel, so shooters keep their gait and fire straight ahead instead.
+const CLIP_STATE = { idle: 'Idle', walk: 'Walking', run: 'Running', slash: 'Punch', fall: 'Death', 'preset:quadruped:walk': 'Walking' };
 function tripoHits(id, h) {
   if (TRIPO[id].quad) return [[0, 0.78 * h, 0.3 * h, 0.2 * h, 'head'], [0, 0.6 * h, -0.02 * h, 0.36 * h, 'body'], [0, 0.3 * h, 0, 0.32 * h, 'body']];
   const w = id === 'juggernaut' ? 1.35 : 1;
@@ -81,6 +82,8 @@ function buildTripo(typeId, mats, P) {
   const m = cloneSkinned(A0.scene);
   const k = h / A0.height;
   m.scale.multiplyScalar(k); m.position.y = -A0.minY * k;
+  m.rotation.y = -Math.PI / 2; // Tripo's rig faces +X; the game's enemies face +Z
+  P.tripoModel = m;
   g.add(m);
   const bones = {};
   m.traverse((o) => {
@@ -109,6 +112,21 @@ function buildTripo(typeId, mats, P) {
   robotPlay({ P }, 'Idle');
   return g;
 }
+// Enemies face the player while they strafe and back off. Turn the body part-way into the direction it is stepping (so a
+// sideways move reads as a diagonal stride rather than a glide), play the walk backwards when it backpedals, and square
+// up to the player while it is firing.
+function tripoStride(e, dt, spd) {
+  const m = e.P.tripoModel, R = e.P.robot;
+  let want = 0, dir = 1;
+  if (spd > 0.5 && !(e.burst > 0) && !(e.punchT > 0)) {
+    const rel = angleDiff(e.yaw, Math.atan2(e.vel.x, e.vel.z)); // movement heading relative to facing
+    if (Math.abs(rel) <= 1.75) want = clamp(rel, -0.8, 0.8);
+    else { dir = -1; want = clamp(rel - Math.sign(rel) * Math.PI, -0.8, 0.8); }
+  }
+  e.strideYaw = (e.strideYaw || 0) + (want - (e.strideYaw || 0)) * Math.min(1, dt * 7);
+  m.rotation.y = -Math.PI / 2 + e.strideYaw;
+  for (const n of ['Walking', 'Running']) if (R.actions[n]) R.actions[n].timeScale = Math.abs(R.actions[n].timeScale) * dir;
+}
 function robotPlay(e, name, fade = 0.2) {
   const R = e.P.robot; if (!R || R.cur === name || !R.actions[name]) return;
   const next = R.actions[name]; next.reset().setEffectiveWeight(1).fadeIn(fade).play();
@@ -131,6 +149,7 @@ function updateRobot(e, dt, spd) {
   robotPlay(e, want);
   if (R.actions.Running) R.actions.Running.timeScale = clamp(spd / 6, 0.7, 1.6);
   if (R.actions.Walking) R.actions.Walking.timeScale = clamp(spd / 2.2, 0.6, 1.5);
+  if (R.tripo) tripoStride(e, dt, spd);
   R.mixer.update(e.frozen > 0 ? 0 : e.stun > 0 ? dt * 0.2 : dt);
   updateAttachments(e);
 }

@@ -80,12 +80,17 @@ export async function loadAssets(onProgress = () => { }) {
       g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; mat ||= o.material; } });
       g.scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g.scene, true);
-      // keep the clips in place: the creature walks by game logic, not by the animation's root motion
-      const roots = new Set(); g.scene.traverse((o) => { if (o.isBone && !(o.parent && o.parent.isBone)) { roots.add(o.name); o.children.forEach((c) => c.isBone && roots.add(c.name)); } });
+      // Keep the clips in place: the creature moves by game logic, not by the animation's root motion. Tripo's clips carry
+      // the hips forward (run/walk/shoot travel up to ~3 m a loop), so pin the horizontal part of the hip and root tracks to
+      // their first key and keep only the vertical part (bobbing, crouching, falling down).
+      const bones = {}; g.scene.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+      const up = new THREE.Vector3(), inv = new THREE.Matrix4(), k = new THREE.Vector3(), h0 = new THREE.Vector3();
       for (const clip of g.animations) for (const tr of clip.tracks) {
-        const [bone, prop] = tr.name.split('.');
-        if (prop !== 'position' || !roots.has(bone)) continue;
-        const v = tr.values; for (let i = 3; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+        const [name, prop] = tr.name.split('.'); const b = bones[name];
+        if (prop !== 'position' || !b || (b.parent && b.parent.isBone && !(b.parent.parent && !b.parent.parent.isBone))) continue; // top bone and its children only
+        inv.copy(b.parent.matrixWorld).invert(); up.set(0, 1, 0).transformDirection(inv); // world up, in the track's own frame
+        const v = tr.values; h0.fromArray(v, 0); h0.addScaledVector(up, -h0.dot(up));
+        for (let i = 0; i < v.length; i += 3) { const d = k.fromArray(v, i).dot(up); k.copy(up).multiplyScalar(d).add(h0); k.toArray(v, i); }
       }
       ASSETS.enemies[id] = { scene: g.scene, animations: g.animations, material: mat, height: box.max.y - box.min.y, minY: box.min.y, box };
     }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: enemy model failed to load, using the procedural one:', id, err); }));
