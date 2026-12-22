@@ -109,6 +109,35 @@ function canister(g, m, mGlow, x, y, z, r, len, axis = 'z') {
 }
 function neon(g, hex, k, x, y, z, w, h, d) { return put(g, rbox(w, h, d, Math.min(w, h) * 0.45, 1), glow(hex, k * 0.55), x, y, z, null, false); }
 
+// ---------------- Tripo models ----------------
+// How each generated model sits in the hand. Positions come from the reference image: the model's
+// bounding-box centre goes to `center`, the grip lands where the procedural guns put theirs (z ~0.09).
+const FIT = {
+  shotgun: {
+    center: [0, 0.008, -0.08], length: 0.8, muzzle: [0, 0.07, -0.48], hip: [0.19, -0.2, -0.37], ads: [0, -0.18, -0.3],
+    glow: { pos: [0, -0.017, -0.085], r: 0.031, len: 0.144, color: 0xff7a20 },
+  },
+};
+function modelGun(id) {
+  const F = FIT[id], src = ASSETS.guns[id].scene;
+  const g = new THREE.Group(), p = {};
+  const mdl = src.clone(true);
+  const box = new THREE.Box3().setFromObject(mdl), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const k = F.length / Math.max(size.x, size.y, size.z);
+  const pivot = new THREE.Group(); pivot.rotation.y = Math.PI; pivot.scale.setScalar(k); // model's muzzle faces +Z; the game's faces -Z
+  mdl.position.sub(c); pivot.add(mdl); pivot.position.set(...F.center); g.add(pivot);
+  if (F.glow) { // the canister is opaque in the model, so lay a soft additive glow over it
+    const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(F.glow.color).multiplyScalar(1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    put(g, cyl(F.glow.r, F.glow.r, F.glow.len, 20, 'z'), gm, ...F.glow.pos, null, false);
+  }
+  return { g, p, muzzle: new THREE.Vector3(...F.muzzle), hip: [...F.hip], ads: [...F.ads], model: true };
+}
+// A fresh copy of a weapon's model, for the armory viewer on the pause screen.
+export function buildViewModel(id) {
+  const b = ASSETS.guns[id] && FIT[id] ? modelGun(id) : BUILD[id](mats());
+  return b;
+}
+
 // ---------------- viewmodels ----------------
 const BUILD = {
   // ===== A: military =====
@@ -411,7 +440,7 @@ export function initWeapons(viewScene, viewCam) {
   vmRoot = new THREE.Group(); vmCam.add(vmRoot);
   // arms/gloves
   for (const w of WEAPONS) {
-    const b = BUILD[w.id](m);
+    const b = ASSETS.guns[w.id] && FIT[w.id] ? modelGun(w.id) : BUILD[w.id](m);
     b.g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
     addHand(b.g, m);
     if (b.p.mag) b.p.mag.userData.y0 = b.p.mag.position.y;

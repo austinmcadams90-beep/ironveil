@@ -69,7 +69,7 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 kbd { font-family: var(--f-mono); color: var(--cyan); background: rgba(41,230,255,.08); border: 1px solid rgba(41,230,255,.3); padding: 1px 8px; font-size: 13px; white-space: nowrap; }
 
 /* ---------- HUD ---------- */
-#hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; font-family: var(--f-display); }
+#hud { position: fixed; inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); z-index: 10; pointer-events: none; font-family: var(--f-display); }
 .vitals { position: absolute; left: 244px; bottom: 30px; width: 320px; }
 .bar { position: relative; height: 18px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.15); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); overflow: hidden; }
 .bar i { position: absolute; inset: 0 auto 0 0; display: block; }
@@ -292,7 +292,7 @@ body.touch #touchNote { display: block; }
 body.touch .tfoot span:nth-child(2) { display: none; }
 
 /* HUD re-layout for phones: thumbs own the bottom corners */
-body.touch #game { cursor: default; }
+body.touch #game { cursor: default; } body.touch #hud { inset: 0; }
 body.touch #radarBox { left: calc(10px + env(safe-area-inset-left, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); bottom: auto; width: 112px; }
 body.touch #radar { width: 112px; height: 112px; }
 body.touch #threat { font-size: 9px; order: 2; margin: 2px 0 0; }
@@ -321,6 +321,37 @@ body.touch .dmgnum { font-size: 14px; } body.touch .dmgnum.crit { font-size: 18p
 body.touch .score { display: block; top: calc(54px + env(safe-area-inset-top, 0px)); right: calc(6px + env(safe-area-inset-right, 0px)); left: auto; bottom: auto; transform: none; text-align: right; pointer-events: auto; padding: 4px 6px; min-width: 48px; z-index: 2; }
 body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; letter-spacing: .25em; color: var(--dim); }
 
+
+/* ---------- armory (pause screen weapon viewer) ---------- */
+#armory { position: fixed; inset: 0; z-index: 45; background: radial-gradient(ellipse at 50% 45%, #1e2630 0%, #070a0e 75%); font-family: var(--f-display); color: var(--ink);
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+#armory[hidden] { display: none; }
+#arCanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#arCanvas:active { cursor: grabbing; }
+#armory > div { position: relative; pointer-events: none; } #armory > div * { pointer-events: auto; }
+.arTop { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.arKicker { font-size: 11px; letter-spacing: .5em; color: var(--cyan); }
+#arName { margin: 2px 0 0; font-size: clamp(24px, 4vw, 40px); letter-spacing: .12em; line-height: 1.05; }
+#arCls { font-size: 12px; letter-spacing: .35em; color: var(--dim); margin-top: 4px; }
+.arTop .mbtn { padding: 10px 18px; }
+.arInfo { position: absolute !important; left: max(16px, env(safe-area-inset-left, 0px)); bottom: 84px; width: min(320px, 38vw); }
+#arDesc { margin: 0 0 12px; font-family: var(--f-body, inherit); font-size: 14px; letter-spacing: .02em; color: #c6d0da; line-height: 1.45; }
+.arStat { display: grid; grid-template-columns: 84px 1fr 44px; align-items: center; gap: 10px; font-size: 11px; letter-spacing: .2em; color: var(--dim); margin: 5px 0; }
+.arStat i { display: block; height: 6px; background: rgba(255,255,255,.1); } .arStat b { display: block; height: 100%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+.arStat em { font-style: normal; font-family: var(--f-mono); font-size: 14px; color: var(--ink); text-align: right; letter-spacing: 0; }
+.arCtl { display: flex; gap: 8px; margin-top: 14px; } .arCtl .mbtn { padding: 9px 12px; font-size: 12px; flex: 1; justify-content: center; }
+.arCtl .mbtn[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
+.arHint { margin-top: 10px; font-size: 10px; letter-spacing: .25em; color: rgba(143,166,184,.6); }
+#arList { position: absolute !important; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 6px; justify-content: safe center; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0 16px; }
+#arList::-webkit-scrollbar { display: none; } .arPick { flex: none; }
+.arPick { font: 600 12px var(--f-display); letter-spacing: .14em; color: var(--ink); background: rgba(10,18,28,.75); border: 1px solid rgba(143,166,184,.25); padding: 0 12px; min-height: 44px; cursor: pointer; }
+.arPick b { font-family: var(--f-mono); color: var(--dim); margin-right: 8px; font-weight: 400; }
+.arPick[aria-pressed=true] { border-color: var(--cyan); background: rgba(41,230,255,.16); color: #fff; }
+.arPick:focus-visible, #armory .mbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+@media (max-width: 760px), (max-height: 520px) {
+  .arInfo { width: min(260px, 44vw); bottom: 66px; } #arDesc { display: none; } .arHint { display: none; }
+  .arStat { grid-template-columns: 84px 1fr 36px; margin: 3px 0; letter-spacing: .12em; } .arPick { min-height: 40px; padding: 0 9px; font-size: 11px; }
+}
 
 /* ---------- upgrade ---------- */
 #upgrade { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: radial-gradient(ellipse at center, rgba(4,10,18,.75), rgba(2,4,8,.95)); padding: 20px; }
@@ -376,6 +407,13 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
 }
 @media (prefers-reduced-motion: reduce) { .logo::after, .card, .fi, .wtitle.swap { animation: none !important; } }
 /* short landscape screens: compact menus */
+@media (max-height: 700px), (max-width: 1150px) {
+  body:not(.touch) :is(.vitals, .weapon, #radarBox, .topc, .score, #feed) { zoom: .8; }
+}
+@media (max-height: 520px), (max-width: 920px) {
+  body:not(.touch) :is(.vitals, .weapon, #radarBox, .topc, .score, #feed) { zoom: .64; }
+  body:not(.touch) #banner { zoom: .75; }
+}
 @media (max-height: 540px) {
   #title { justify-content: flex-start; padding-top: max(14px, env(safe-area-inset-top, 0px)); overflow-y: auto; }
   .logo { font-size: clamp(40px, 9vh, 72px); }
@@ -443,7 +481,7 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
   <p id="touchNote">Touch controls are on: left thumb moves, right thumb looks, and your gun fires by itself when the crosshair is on a hostile. Hold your phone sideways.</p>
   <p id="assetNote" hidden style="color:var(--dim);font-size:12px;margin-top:8px;max-width:60ch"></p>
   <p id="liteNote" hidden>LITE MODE (this load only): original artwork. <button class="linkbtn" id="btnHD">Try full graphics</button></p>
-  <div class="tfoot"><span>PERSONAL BEST <b id="bestScore">0</b></span><span>CLICK DEPLOY · MOUSE LOCKS TO THE GAME · ESC TO PAUSE</span><span>ART: POLY HAVEN · ROBOT BY QUATERNIUS (CC0)</span></div>
+  <div class="tfoot"><span>PERSONAL BEST <b id="bestScore">0</b></span><span>CLICK DEPLOY · MOUSE LOCKS TO THE GAME · ESC TO PAUSE</span><span>ART: POLY HAVEN (CC0) · SHOTGUN MODEL MADE WITH TRIPO</span></div>
 </section>
 
 <section id="manual" class="modal" hidden>
@@ -565,6 +603,15 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
   <div class="conBtns"><button class="mbtn" id="conGo">ENTER</button><button class="mbtn" id="conClose">CLOSE</button></div>
 </div>
 
+<section id="armory" hidden aria-label="Armory">
+  <canvas id="arCanvas"></canvas>
+  <div class="arTop"><div><div class="arKicker">ARMORY</div><h2 id="arName"></h2><div id="arCls"></div></div>
+    <button class="mbtn" id="arClose">BACK</button></div>
+  <div class="arInfo"><p id="arDesc"></p><div id="arStats"></div>
+    <div class="arCtl"><button class="mbtn" id="arSpin" aria-pressed="true">AUTO-SPIN</button><button class="mbtn" id="arReset">RESET VIEW</button></div>
+    <div class="arHint">DRAG TO ROTATE · SCROLL OR PINCH TO ZOOM</div></div>
+  <div id="arList"></div>
+</section>
 <section id="pausem" class="overlay" hidden>
   <div class="pmwrap">
   <div class="pmside">
@@ -573,6 +620,7 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
   <div id="pmObj"></div>
   <div class="menu">
     <button class="mbtn primary" id="btnResume">RESUME <span>▶</span></button>
+    <button class="mbtn" id="btnArmory">ARMORY <b>3D</b></button>
     <button class="mbtn" id="btnSettings">SETTINGS</button>
     <button class="mbtn" id="btnRestart">RESTART MISSION</button>
     <button class="mbtn" id="btnQuit">QUIT TO TITLE</button>

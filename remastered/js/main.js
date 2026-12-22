@@ -9,6 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { loadAssets, ASSETS, LITE } from './assets.js';
+import { initArmory, openArmory, closeArmory } from './armory.js';
 import * as A from './audio.js';
 import * as FX from './fx.js';
 import { buildLevel, updateWorld, world } from './world.js';
@@ -765,7 +766,7 @@ function pause() {
   drawFullMap($('bigMap'));
   document.exitPointerLock && document.exitPointerLock();
 }
-function resume() { $('pausem').hidden = true; $('settingsPanel').hidden = true; G.state = 'playing'; lock(); }
+function resume() { closeArmory(); $('pausem').hidden = true; $('settingsPanel').hidden = true; G.state = 'playing'; lock(); }
 function die() {
   P.alive = false; G.state = 'dead'; P.hp = 0;
   A.loopSet('flame', false); A.loopSet('spin', false);
@@ -785,6 +786,7 @@ function showGameOver() {
 const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function toTitle() {
   EN.clearAll(); clearProjectiles(); spawnQ = [];
+  closeArmory();
   ['gameover', 'pausem', 'hud', 'upgrade', 'settingsPanel', 'complete', 'briefing', 'missions'].forEach(id => $(id).hidden = true);
   $('title').hidden = false; G.state = 'title';
   $('bestScore').textContent = store.get('best', 0).toLocaleString();
@@ -816,6 +818,8 @@ $('btnControls').onclick = () => { A.initAudio(); A.sfxUI('select'); $('controls
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { A.sfxUI('select'); b.closest('.modal').hidden = true; });
 document.querySelectorAll('button').forEach(b => b.addEventListener('mouseenter', () => A.sfxUI('hover')));
 $('btnResume').onclick = resume;
+$('btnArmory').onclick = openArmory;
+initArmory();
 $('btnRestart').onclick = () => { $('pausem').hidden = true; restore(checkpoint); showBriefing(M.idx); };
 $('btnQuit').onclick = toTitle;
 $('btnSettings').onclick = () => { $('settingsPanel').hidden = !$('settingsPanel').hidden; };
