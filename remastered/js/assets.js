@@ -23,7 +23,7 @@ export const ASSETS = { tex: {}, models: {}, guns: {}, robot: null, hdr: null, f
 
 const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', 'rusty_metal_sheet', 'painted_metal_shutter'];
 // Weapons with a scanned-style model (made with Tripo from concept art); the rest use procedural models.
-export const GUN_MODELS = ['shotgun'];
+export const GUN_MODELS = ['shotgun', 'rifle', 'plasma', 'rail'];
 const MODELS = ['old_military_crate', 'barrel_03', 'propane_tank', 'utility_box_01', 'portable_generator', 'modular_industrial_pipes_01'];
 
 // binary assets (robot .glb, sky .hdr) are shipped base64-wrapped in JSON so the artifact host can serve them

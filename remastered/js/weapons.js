@@ -117,6 +117,9 @@ const FIT = {
     center: [0, 0.008, -0.08], length: 0.8, muzzle: [0, 0.07, -0.48], hip: [0.19, -0.2, -0.37], ads: [0, -0.18, -0.3],
     glow: { pos: [0, -0.017, -0.085], r: 0.031, len: 0.144, color: 0xff7a20 },
   },
+  rifle: { center: [0, 0.0, -0.1], length: 0.8, muzzle: [0, 0.03, -0.5], hip: [0.19, -0.2, -0.37], ads: [0, -0.16, -0.3] },
+  plasma: { center: [0, 0.0, -0.06], length: 0.72, muzzle: [0, 0.03, -0.42], hip: [0.19, -0.2, -0.37], ads: [0, -0.16, -0.3], selfLit: 0.35 },
+  rail: { center: [0, 0.0, -0.12], length: 0.85, muzzle: [0, 0.02, -0.54], hip: [0.19, -0.2, -0.37], ads: [0, -0.15, -0.3], flip: true, selfLit: 0.6 },
 };
 function modelGun(id) {
   const F = FIT[id], src = ASSETS.guns[id].scene;
@@ -124,7 +127,9 @@ function modelGun(id) {
   const mdl = src.clone(true);
   const box = new THREE.Box3().setFromObject(mdl), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const k = F.length / Math.max(size.x, size.y, size.z);
-  const pivot = new THREE.Group(); pivot.rotation.y = Math.PI; pivot.scale.setScalar(k); // model's muzzle faces +Z; the game's faces -Z
+  const pivot = new THREE.Group(); pivot.rotation.y = F.flip ? 0 : Math.PI; pivot.scale.setScalar(k); // model's muzzle faces +Z; the game's faces -Z
+  // neon guns: let the painted colours light themselves, so strips and energy cells read as glowing
+  if (F.selfLit) mdl.traverse((o) => { if (o.isMesh && o.material.map) { o.material.emissiveMap = o.material.map; o.material.emissive.setScalar(F.selfLit); } });
   mdl.position.sub(c); pivot.add(mdl); pivot.position.set(...F.center); g.add(pivot);
   if (F.glow) { // the canister is opaque in the model, so lay a soft additive glow over it
     const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(F.glow.color).multiplyScalar(1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -445,7 +450,7 @@ export function initWeapons(viewScene, viewCam) {
     addHand(b.g, m);
     if (b.p.mag) b.p.mag.userData.y0 = b.p.mag.position.y;
     b.hip[2] -= 0.2; b.hip[1] -= 0.01; b.hip[0] += 0.025; b.ads[2] -= 0.05;
-    b.g.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 0.75; });
+    b.g.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMapIntensity = b.model ? 0.5 : 0.75; });
     b.g.visible = false; vmRoot.add(b.g);
     arsenal.models[w.id] = b;
     arsenal.state[w.id] = { mag: w.mag, reserve: w.reserve, level: 0 };
