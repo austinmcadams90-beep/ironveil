@@ -59,6 +59,56 @@ function buildRobot(typeId, mats, P) {
   robotPlay({ P }, 'Idle');
   return g;
 }
+// ---------------- remaster: enemies made with Tripo from the concept art, rigged and animated there ----------------
+// Clip names map onto the same states the robot enemies use.
+const TRIPO = {
+  trooper:    { model: 'trooper', h: 1.95, attack: 'shoot', muzzle: ['R_Hand', 0, 0, 0.12] },
+  juggernaut: { model: 'juggernaut', h: 3.0, attack: 'shoot', muzzle: ['R_Hand', 0, 0, 0.3], pods: ['Spine02', 0.55, 0.45, -0.2] },
+  spitter:    { model: 'spitter', h: 1.95, attack: 'slash', muzzle: ['R_Hand', 0, 0, 0.15], sac: ['R_Forearm', 0, 0, 0.04] },
+  ripper:     { model: 'ripper', h: 1.25, quad: true },
+  volatile:   { model: 'ripper', h: 0.85, quad: true, core: true, tint: 0xff7020 },
+};
+const CLIP_STATE = { idle: 'Idle', walk: 'Walking', run: 'Running', shoot: 'Punch', slash: 'Punch', fall: 'Death', 'preset:quadruped:walk': 'Walking' };
+function tripoHits(id, h) {
+  if (TRIPO[id].quad) return [[0, 0.78 * h, 0.3 * h, 0.2 * h, 'head'], [0, 0.6 * h, -0.02 * h, 0.36 * h, 'body'], [0, 0.3 * h, 0, 0.32 * h, 'body']];
+  const w = id === 'juggernaut' ? 1.35 : 1;
+  return [[0, 0.88 * h, 0.02 * h, 0.085 * h * w, 'head'], [0, 0.68 * h, 0, 0.15 * h * w, 'body'], [0, 0.5 * h, 0, 0.14 * h * w, 'body'], [0, 0.25 * h, 0, 0.13 * h * w, 'body'],
+    [-0.17 * h * w, 0.66 * h, 0.03 * h, 0.08 * h * w, 'body'], [0.17 * h * w, 0.66 * h, 0.03 * h, 0.08 * h * w, 'body']];
+}
+function buildTripo(typeId, mats, P) {
+  const C = TRIPO[typeId], A0 = ASSETS.enemies[C.model], h = C.h;
+  const g = new THREE.Group();
+  const m = cloneSkinned(A0.scene);
+  const k = h / A0.height;
+  m.scale.multiplyScalar(k); m.position.y = -A0.minY * k;
+  g.add(m);
+  const bones = {};
+  m.traverse((o) => {
+    if (o.isBone && !bones[o.name]) bones[o.name] = o;
+    if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; o.material = mats.body; }
+  });
+  const mixer = new THREE.AnimationMixer(m), actions = {};
+  for (const clip of A0.animations) { const st = CLIP_STATE[clip.name]; if (st && !actions[st]) actions[st] = mixer.clipAction(clip); }
+  if (C.quad) { // the walker only has a walk cycle: idle is the same gait barely moving, running is it sped up
+    const walk = A0.animations[0];
+    actions.Idle = mixer.clipAction(walk.clone()); actions.Idle.timeScale = 0.12;
+    actions.Running = mixer.clipAction(Object.assign(walk.clone(), { name: 'run' }));
+    actions.Punch = mixer.clipAction(Object.assign(walk.clone(), { name: 'pounce' })); actions.Punch.timeScale = 2.5;
+  }
+  if (actions.Death) { actions.Death.setLoop(THREE.LoopOnce, 1); actions.Death.clampWhenFinished = true; }
+  P.robot = { mixer, actions, cur: null, tripo: true };
+  P.attach = [];
+  const att = (obj, boneName, off) => { const b = bones[boneName]; if (!b) return null; g.add(obj); P.attach.push({ obj, b, off }); return obj; };
+  if (C.muzzle) { const [b, x, y, z] = C.muzzle; P.muzzleObj = att(new THREE.Object3D(), b, new THREE.Vector3(x * h, y * h, z * h)); }
+  if (C.pods) { const [b, x, y, z] = C.pods; P.pods = [-1, 1].map((sd) => att(new THREE.Object3D(), b, new THREE.Vector3(sd * x, y, z))).filter(Boolean); }
+  if (C.sac) { const [b, x, y, z] = C.sac; P.sac = att(new THREE.Mesh(new THREE.SphereGeometry(0.075 * h, 14, 10), mats.sac), b, new THREE.Vector3(x * h, y * h, z * h)); } // acid gland on the weapon arm
+  if (C.core) { // the bomb drone's glowing payload, slung under its body
+    const spine = Object.keys(bones).find((n) => /Spine/i.test(n)) || Object.keys(bones)[0];
+    P.core = att(new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), mats.eye), spine, new THREE.Vector3(0, -0.12, 0.05));
+  }
+  robotPlay({ P }, 'Idle');
+  return g;
+}
 function robotPlay(e, name, fade = 0.2) {
   const R = e.P.robot; if (!R || R.cur === name || !R.actions[name]) return;
   const next = R.actions[name]; next.reset().setEffectiveWeight(1).fadeIn(fade).play();
@@ -346,14 +396,16 @@ export function initEnemies() {
 }
 
 // Fresnel rim (emissive edge glow) injected into the standard material.
-function addRim(mat, color, k) {
+function addRim(mat, color, k, edgeOnly = false) {
   mat.userData.rim = { value: color.clone().multiplyScalar(k) };
+  // edgeOnly: detailed models use the surface's own normal (not the bumpy normal map) and no base glow, so only the silhouette lights up
+  const nrm = edgeOnly ? 'nonPerturbedNormal' : 'normal', f = edgeOnly ? 'pow(rimF, 4.0)' : 'pow(rimF, 2.2) * 0.9 + 0.06';
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRim = mat.userData.rim;
     sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n float rimF = 1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);\n totalEmissiveRadiance += uRim * (pow(rimF, 2.2) * 0.9 + 0.06);');
+      '#include <emissivemap_fragment>\n float rimF = 1.0 - clamp(abs(dot(normalize(' + nrm + '), normalize(vViewPosition))), 0.0, 1.0);\n totalEmissiveRadiance += uRim * (' + f + ');');
   };
-  mat.customProgramCacheKey = () => 'iv-rim';
+  mat.customProgramCacheKey = () => edgeOnly ? 'iv-rim-edge' : 'iv-rim';
 }
 
 function flyMax() { return G.level ? G.level.wallH - 1.1 : 8; }
@@ -385,6 +437,7 @@ export function spawn(typeId, pos, opts = {}) {
   const T = TYPES[typeId];
   const elite = opts.elite ? (typeof opts.elite === 'string' ? ELITES.find(e => e.id === opts.elite) : pick(ELITES)) : null;
   const skin = G.skin || null;
+  const TR = TRIPO[typeId] && ASSETS.enemies && ASSETS.enemies[TRIPO[typeId].model] ? TRIPO[typeId] : null;
   const NEW = NEW_MODELS[typeId];
   const eyeHex = NEW ? NEW_STYLE[typeId].eye : skin ? skin.eye : T.eye;
   const RB = !NEW && ASSETS.robot && ROBOT_TYPES[typeId];
@@ -398,13 +451,14 @@ export function spawn(typeId, pos, opts = {}) {
     ghost: new THREE.MeshStandardMaterial({ color: T.color, metalness: 0.9, roughness: 0.2, transparent: true, opacity: 0.35, emissive: new THREE.Color(T.eye), emissiveIntensity: 0.3 }),
   };
   if (NEW) Object.assign(mats, familyMats(typeId, mats));
+  if (TR) { mats.body = ASSETS.enemies[TR.model].material.clone(); mats.body.envMapIntensity = 0.6; if (TR.tint) { mats.body.color.lerp(new THREE.Color(TR.tint), 0.35); } }
   if (elite) { mats.body.color.lerp(new THREE.Color(elite.color), 0.45); mats.body.emissive.set(elite.color).multiplyScalar(0.08); }
   // high-visibility rim light so hostiles pop against the busy arena
   const rimCol = new THREE.Color(elite ? elite.color : T.boss ? 0xff2020 : skin ? skin.rim : 0xff4a20).multiplyScalar(T.boss ? 2.2 : 2.6);
-  addRim(mats.body, rimCol, RB ? 0.28 : NEW ? 0.4 : 1.0); addRim(mats.dark, rimCol, RB ? 0.22 : NEW ? 0.3 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
+  addRim(mats.body, rimCol, TR ? 0.2 : RB ? 0.28 : NEW ? 0.4 : 1.0, !!TR); addRim(mats.dark, rimCol, RB ? 0.22 : NEW ? 0.3 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
   const P = {};
-  const group = NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
-  if (NEW) bake(typeId, group, mats);
+  const group = TR ? buildTripo(typeId, mats, P) : NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
+  if (NEW && !TR) bake(typeId, group, mats);
   if (skin && skin.extra) addExtras(skin.extra, P, group, mats, T);
   const diffHp = [0.75, 1, 1.35][G.difficulty];
   const waveHp = 1 + Math.max(0, (G.wave || 1) - 1) * 0.07;
@@ -420,7 +474,7 @@ export function spawn(typeId, pos, opts = {}) {
     alive: true, spawnT: T.flying ? 0.6 : 1.0, center: new THREE.Vector3(), strafe: Math.random() < 0.5 ? -1 : 1, strafeT: rand(1, 3),
     losT: 0, los: false, hoverY: T.flying ? Math.min(rand(3.5, 6.5), flyMax()) : 0, walk: Math.random() * 10, lastHit: -10, children: 0, parent: opts.parent || null,
     burst: 0, aimT: 0, phase: 1, attack: null, attackT: 0, padCd: 0, hitPlayerCd: 0, speedMul: elite?.id === 'swift' ? 1.5 : 1, regenDelay: 0,
-    hitSpheres: (NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
+    hitSpheres: (TR ? tripoHits(typeId, TR.h) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
   };
   if (elite?.id === 'shielded') {
     const bub = new THREE.Mesh(new THREE.SphereGeometry(T.h * 0.65, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 2.5), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -607,7 +661,7 @@ function kill(e, info) {
   const big = T.boss || T.hp > 400;
   A.sfxEnemyDeath(e.center, big);
   if (e.P.robot && !frozen) {
-    robotPlay(e, 'Death', 0.1); corpses.push({ e, t: 2.8 });
+    robotPlay(e, 'Death', 0.1); corpses.push({ e, t: 2.8, tip: !e.P.robot.actions.Death });
     if (e.P.gun) e.P.gun.visible = false;
     FX.sparks(e.center, big ? 60 : 24, [4, 2.4, 1], 9, null, 0.06, 0.7);
     FX.blood(e.center, 16, e.type === 'spitter' ? [0.6, 2.2, 0.2] : [0.15, 1.4, 2]);
@@ -659,6 +713,7 @@ const projGeo = new THREE.SphereGeometry(1, 10, 8);
 const projMats = {};
 function projMat(hex) { return projMats[hex] ||= new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(4) }); }
 function shoot(e, from, dir, speed, dmg, kind, opts = {}) {
+  if (e && e.P && e.P.robot && e.P.robot.tripo) e.punchT = 0.7; // play the firing animation
   const hex = { bolt: 0xff3020, acid: 0x70ff20, rocket: 0xff7a20, plasma: 0xff40ff, heavy: 0xffc040, snipe: 0xff2020 }[kind];
   const m = new THREE.Mesh(projGeo, projMat(hex));
   const size = { bolt: 0.09, acid: 0.22, rocket: 0.16, plasma: 0.14, heavy: 0.07, snipe: 0.06 }[kind];
@@ -853,7 +908,7 @@ const AI = {
     if (!e.los || dist > prefer + 6) moveToward(e, playerTarget(e), e.T.speed, dt);
     else moveToward(e, P.pos, e.T.speed * 0.6, dt, prefer - 3);
     face(e, P.pos, dt);
-    e.P.sac.scale.setScalar(1 + Math.sin(G.time * 4) * 0.08 + (e.cd < 0.5 ? (0.5 - e.cd) * 0.6 : 0));
+    if (e.P.sac) e.P.sac.scale.setScalar(1 + Math.sin(G.time * 4) * 0.08 + (e.cd < 0.5 ? (0.5 - e.cd) * 0.6 : 0));
     if (e.cd <= 0 && dist < 32 && e.los) {
       e.cd = rand(2.6, 3.6);
       const m = muzzle(e); const tgt = P.pos.clone().addScaledVector(P.vel, 0.6);
@@ -1118,6 +1173,7 @@ export function updateEnemies(dt0) {
   for (let i = corpses.length - 1; i >= 0; i--) {
     const c = corpses[i]; c.t -= dt0;
     c.e.P.robot.mixer.update(dt0); updateAttachments(c.e);
+    if (c.tip) { c.e.group.rotation.z = Math.min(1.5, c.e.group.rotation.z + dt0 * 4); c.e.P.robot.mixer.timeScale = 0; }
     if (c.t < 0.9) c.e.group.position.y -= dt0 * 1.4;
     if (c.t <= 0) { G.scene.remove(c.e.group); corpses.splice(i, 1); }
   }

@@ -14,16 +14,18 @@ function shrink(t, max) {
 function shrinkAll(max) {
   const seen = new Set(), one = (t) => { if (t && !seen.has(t)) { seen.add(t); shrink(t, max); } };
   for (const s of Object.values(ASSETS.tex)) { one(s.map); one(s.normal); one(s.arm); }
-  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
+  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns), ...Object.values(ASSETS.enemies)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
 }
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
-export const ASSETS = { tex: {}, models: {}, guns: {}, robot: null, hdr: null, failed: [] };
+export const ASSETS = { tex: {}, models: {}, guns: {}, enemies: {}, robot: null, hdr: null, failed: [] };
 
 const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', 'rusty_metal_sheet', 'painted_metal_shutter'];
 // Weapons with a scanned-style model (made with Tripo from concept art); the rest use procedural models.
 export const GUN_MODELS = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'plasma', 'rocket', 'launcher', 'rail', 'flame', 'tesla', 'cryo', 'minigun'];
+// Enemies made with Tripo from concept art, rigged and animated there (clips: idle, walk, run, attack, fall).
+export const ENEMY_MODELS = ['trooper', 'juggernaut', 'spitter', 'ripper'];
 const MODELS = ['old_military_crate', 'barrel_03', 'propane_tank', 'utility_box_01', 'portable_generator', 'modular_industrial_pipes_01'];
 
 // binary assets (robot .glb, sky .hdr) are shipped base64-wrapped in JSON so the artifact host can serve them
@@ -71,6 +73,22 @@ export async function loadAssets(onProgress = () => { }) {
       g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; o.material.userData.shared = true; } });
       ASSETS.guns[id] = { scene: g.scene };
     }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: gun model failed to load, using the procedural one:', id, err); }));
+  }
+  for (const id of ENEMY_MODELS) {
+    track(unpack(`assets/enemies/${id}.json`).then((buf) => gl.parseAsync(buf, '')).then((g) => {
+      let mat = null;
+      g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; mat ||= o.material; } });
+      g.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(g.scene, true);
+      // keep the clips in place: the creature walks by game logic, not by the animation's root motion
+      const roots = new Set(); g.scene.traverse((o) => { if (o.isBone && !(o.parent && o.parent.isBone)) { roots.add(o.name); o.children.forEach((c) => c.isBone && roots.add(c.name)); } });
+      for (const clip of g.animations) for (const tr of clip.tracks) {
+        const [bone, prop] = tr.name.split('.');
+        if (prop !== 'position' || !roots.has(bone)) continue;
+        const v = tr.values; for (let i = 3; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
+      }
+      ASSETS.enemies[id] = { scene: g.scene, animations: g.animations, material: mat, height: box.max.y - box.min.y, minY: box.min.y, box };
+    }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: enemy model failed to load, using the procedural one:', id, err); }));
   }
   track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
     const d = hl.parse(buf);
