@@ -7,7 +7,7 @@ A first-person shooter that runs in the browser (desktop and mobile), built with
 | Folder | What it is |
 |---|---|
 | [`classic/`](classic/) | The full 4-mission campaign: Outer Works, Sublevel 3, Kessel Station and The Core (Overmind boss). Procedural graphics. |
-| [`remastered/`](remastered/) | Mission 1 rebuilt with real assets: scanned PBR materials, props, HDRI moonlight, detailed procedural guns and enemies based on original concept art, SMAA anti-aliasing and (Ultra) ambient occlusion. More missions to follow. |
+| [`remastered/`](remastered/) | Mission 1 rebuilt with real assets: scanned PBR materials, props, HDRI moonlight, all 13 weapons as 3D models generated with Tripo from original concept art (with a pause-screen Armory to inspect them), procedural enemies, SMAA anti-aliasing and (Ultra) ambient occlusion. More missions to follow. |
 
 Both versions include 13 weapons, room-by-room encounters, objectives, a local map and pause-screen mission map, recorded sound effects, touch controls with auto-fire on phones, and hidden cheat codes.
 

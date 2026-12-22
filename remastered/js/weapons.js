@@ -119,12 +119,25 @@ const FIT = {
   },
   rifle: { center: [0, 0.0, -0.1], length: 0.8, muzzle: [0, 0.03, -0.5], hip: [0.19, -0.2, -0.37], ads: [0, -0.16, -0.3] },
   plasma: { center: [0, 0.0, -0.06], length: 0.72, muzzle: [0, 0.03, -0.42], hip: [0.19, -0.2, -0.37], ads: [0, -0.16, -0.3], selfLit: 0.35 },
+  pistol: { center: [0, 0.03, -0.02], length: 0.34, hip: [0.17, -0.17, -0.34], muzzleUp: 0.5 },
+  smg: { center: [0, 0.01, -0.06], length: 0.6, muzzleUp: 0.45 },
+  sniper: { center: [0, 0.0, -0.16], length: 1.0, muzzleUp: 0.2, turn: -Math.PI / 2 },
+  rocket: { center: [0, -0.02, -0.2], length: 0.72, hip: [0.25, -0.26, -0.5], muzzleUp: 0.0 },
+  launcher: { center: [0, -0.01, -0.08], length: 0.58, hip: [0.21, -0.22, -0.42], muzzleUp: 0.1, selfLit: 0.2 },
+  flame: { center: [0, 0.0, -0.16], length: 0.6, hip: [0.23, -0.26, -0.48], muzzleUp: 0.45 },
+  tesla: { center: [0, 0.0, -0.08], length: 0.7, muzzleUp: 0.15, selfLit: 0.12 },
+  cryo: { center: [0, -0.02, -0.1], length: 0.62, hip: [0.21, -0.23, -0.42], muzzleUp: 0.0 },
+  minigun: { center: [0, -0.02, -0.14], length: 0.8, hip: [0.22, -0.24, -0.42], muzzleUp: 0.0, turn: -Math.PI / 2 },
   rail: { center: [0, 0.0, -0.12], length: 0.85, muzzle: [0, 0.02, -0.54], hip: [0.19, -0.2, -0.37], ads: [0, -0.15, -0.3], flip: true, selfLit: 0.6 },
 };
 function modelGun(id) {
   const F = FIT[id], src = ASSETS.guns[id].scene;
   const g = new THREE.Group(), p = {};
-  const mdl = src.clone(true);
+  const raw = src.clone(true), mdl = new THREE.Group(); mdl.add(raw);
+  // some generated models lie along X instead of Z: turn them so the barrel runs front-to-back
+  const b0 = new THREE.Box3().setFromObject(raw).getSize(new THREE.Vector3());
+  if (b0.x > b0.z) raw.rotation.y = F.turn ?? Math.PI / 2;
+  mdl.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(mdl), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const k = F.length / Math.max(size.x, size.y, size.z);
   const pivot = new THREE.Group(); pivot.rotation.y = F.flip ? 0 : Math.PI; pivot.scale.setScalar(k); // model's muzzle faces +Z; the game's faces -Z
@@ -135,7 +148,12 @@ function modelGun(id) {
     const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(F.glow.color).multiplyScalar(1.6), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
     put(g, cyl(F.glow.r, F.glow.r, F.glow.len, 20, 'z'), gm, ...F.glow.pos, null, false);
   }
-  return { g, p, muzzle: new THREE.Vector3(...F.muzzle), hip: [...F.hip], ads: [...F.ads], model: true };
+  // defaults worked out from the model's size: sights line up with the camera when aiming, flash at the front tip
+  const halfH = size.y * k / 2, halfL = size.z * k / 2;
+  const muzzle = F.muzzle || [0, F.center[1] + halfH * (F.muzzleUp ?? 0.25), F.center[2] - halfL];
+  const ads = F.ads || [0, -(F.center[1] + halfH) + (F.adsDrop ?? 0), -0.3];
+  const hip = F.hip || [0.19, -0.2, -0.37];
+  return { g, p, muzzle: new THREE.Vector3(...muzzle), hip: [...hip], ads: [...ads], model: true };
 }
 // A fresh copy of a weapon's model, for the armory viewer on the pause screen.
 export function buildViewModel(id) {
