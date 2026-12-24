@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { loadAssets, ASSETS, LITE } from './assets.js';
+import { loadAssets, loadLevelAssets, ASSETS, LITE } from './assets.js';
 import { initArmory, openArmory, closeArmory } from './armory.js';
 import * as A from './audio.js';
 import * as FX from './fx.js';
@@ -328,9 +328,33 @@ function spawnPickup(kind, pos, timed = true, weapon = null) {
     m.children.slice(-3).forEach(ch => m.remove(ch)); // drop the glove, arm and pad
     body.add(m); beacon = true;
   } else if (kind === 'objective') {
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), em); body.add(core);
-    for (let i = 0; i < 2; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55 + i * 0.12, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.5) })); ring.rotation.x = Math.PI / 2 + i * 0.6; body.add(ring); }
     beacon = true;
+    const lid = M ? M.def.id : 'foundry', PC = ASSETS.props.powercell;
+    if ((lid === 'foundry' || lid === 'ashfall') && PC) {
+      // the power cell (made with Tripo from concept art); Kharon's isotope cells are the same canister, glowing green
+      const m = PC.scene.clone(true), k = 0.85 / PC.size.y;
+      m.scale.setScalar(k); m.position.set(-PC.center.x * k, -PC.center.y * k, -PC.center.z * k);
+      if (lid === 'ashfall') m.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(0x9aff60), 0.35); o.material.emissive = new THREE.Color(0x40ff20); o.material.emissiveIntensity = 0.25; } });
+      body.add(m);
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.22, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(lid === 'ashfall' ? 0x60ff30 : 0xff8a30).multiplyScalar(1.6), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      body.add(glow); body.userData.slow = true;
+    } else if (lid === 'veil') {
+      // a nav shard: a long violet-cyan crystal with two splinters, held in a slow-turning field ring
+      const cm = new THREE.MeshStandardMaterial({ color: 0x80e8ff, emissive: new THREE.Color(col), emissiveIntensity: 1.6, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.92 });
+      const c0 = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), cm); c0.scale.set(1, 2.6, 1); body.add(c0);
+      for (const sd of [-1, 1]) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), cm); c.scale.set(1, 2.4, 1); c.position.set(sd * 0.22, -0.15, 0.05 * sd); c.rotation.z = sd * 0.4; body.add(c); }
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.015, 6, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xb050ff).multiplyScalar(2.5) })); ring.rotation.x = Math.PI / 2; body.add(ring);
+    } else if (lid === 'abyss') {
+      // a resonance pylon of the alien spire, with a demolition charge clamped to it once you reach it
+      const pm = new THREE.MeshStandardMaterial({ color: 0x1a2a34, metalness: 0.5, roughness: 0.35 });
+      const col0 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.32, 1.9, 7), pm); col0.position.y = -0.15; body.add(col0);
+      for (let i = 0; i < 3; i++) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.3 - i * 0.05, 0.03, 6, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.4) })); r.rotation.x = Math.PI / 2; r.position.y = -0.6 + i * 0.5; body.add(r); }
+      const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), em); tip.position.y = 0.95; tip.scale.y = 1.6; body.add(tip);
+      body.userData.still = true;
+    } else {
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), em); body.add(core);
+      for (let i = 0; i < 2; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55 + i * 0.12, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.5) })); ring.rotation.x = Math.PI / 2 + i * 0.6; body.add(ring); }
+    }
   } else if (kind === 'key') {
     const card = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.04), em); body.add(card);
     const strip = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.05), new THREE.MeshBasicMaterial({ color: 0x101010 })); strip.position.y = 0.08; body.add(strip);
@@ -349,7 +373,7 @@ function updatePickups(dt) {
   for (let i = G.pickups.length - 1; i >= 0; i--) {
     const p = G.pickups[i];
     p.life -= dt;
-    p.body.rotation.y += dt * 2; p.body.position.y = (p.beacon ? 1.1 : 0.7) + Math.sin(G.time * 3 + i) * 0.1;
+    if (!p.body.userData.still) { p.body.rotation.y += dt * (p.body.userData.slow ? 0.8 : 2); p.body.position.y = (p.beacon ? 1.1 : 0.7) + Math.sin(G.time * 3 + i) * 0.1; }
     p.g.visible = p.life > 5 || Math.sin(G.time * 16) > 0;
     if (Math.random() < dt * 4) FX.glowAt(p.pos.clone().add(new THREE.Vector3(rand(-0.3, 0.3), 0.1, rand(-0.3, 0.3))), FX.color(p.col).map(c => c * 2), 0.08, 0.8, new THREE.Vector3(0, 1.2, 0));
     const d = Math.hypot(p.pos.x - P.pos.x, p.pos.z - P.pos.z);
@@ -406,6 +430,7 @@ G.onKill = (e, info) => {
 // ---------------- mission director ----------------
 // Areas wake up only when the player first enters them; their doors seal until the area is cleared.
 let M = null, spawnQ = [], spawnQT = 0;
+const bossName = (def) => { const n = def.skin.names.colossus || 'COLOSSUS'; return /^THE /.test(n) ? n : 'the ' + n; };
 function makeMission(i) {
   const def = LEVELS[i];
   const objCount = def.rooms.reduce((a, r) => a + (r.obj || 0), 0);
@@ -416,7 +441,7 @@ function makeMission(i) {
     lines() {
       const o = this.def.objective, out = [{ text: `${o.verb} ${o.item.toLowerCase()}s`, count: `${this.objGot}/${this.objNeed}`, done: this.objGot >= this.objNeed }];
       if (this.needKey) out.push({ text: `Find the ${o.key.toLowerCase()}`, done: this.hasKey });
-      if (this.needBoss) out.push({ text: `Destroy the ${this.def.skin.names.colossus || 'Colossus'}`, done: this.bossDead, dim: this.objGot < this.objNeed });
+      if (this.needBoss) out.push({ text: `Destroy ${bossName(this.def)}`, done: this.bossDead, dim: this.objGot < this.objNeed });
       out.push({ text: o.exit, done: false, dim: !this.exitOn });
       return out;
     },
@@ -551,8 +576,22 @@ function prewarm(def) {
   hidden.forEach(o => o.visible = false);
   EN.clearAll();
 }
-function showBriefing(i) {
-  const def = LEVELS[i];
+// Each mission's creatures and surfaces load behind its briefing (the key art and story show straight away).
+let briefSeq = 0;
+async function showBriefing(i) {
+  const def = LEVELS[i], seq = ++briefSeq;
+  G.state = 'loading';
+  ['title', 'gameover', 'pausem', 'complete', 'upgrade', 'missions'].forEach(id => $(id).hidden = true);
+  $('hud').hidden = true;
+  $('briefing').style.backgroundImage = def.art ? `linear-gradient(90deg, rgba(5,8,12,.94) 0%, rgba(5,8,12,.82) 45%, rgba(5,8,12,.35) 100%), url(${def.art})` : '';
+  $('brNum').textContent = `MISSION ${i + 1} OF ${LEVELS.length}`;
+  $('brName').textContent = def.name; $('brPlace').textContent = def.place; $('brText').textContent = def.brief;
+  $('brObj').innerHTML = ''; $('brThreats').innerHTML = ''; $('brWeapons').textContent = '';
+  const bb = $('btnBegin'); bb.disabled = true; bb.innerHTML = 'PREPARING 0%';
+  $('briefing').hidden = false;
+  await loadLevelAssets(def, (k) => { if (seq === briefSeq) bb.innerHTML = `PREPARING ${Math.round(k * 100)}%`; });
+  if (seq !== briefSeq) return;
+  bb.disabled = false; bb.innerHTML = 'BEGIN MISSION <span>▶</span>';
   loadLevel(i);
   checkpoint = snapshot();
   G.state = 'briefing';
@@ -561,7 +600,7 @@ function showBriefing(i) {
   $('brNum').textContent = `MISSION ${i + 1} OF ${LEVELS.length}`;
   $('brName').textContent = def.name; $('brPlace').textContent = def.place; $('brText').textContent = def.brief;
   const o = def.objective;
-  $('brObj').innerHTML = [`${o.verb} ${M.objNeed} ${o.item.toLowerCase()}s`, o.key ? `Find the ${o.key.toLowerCase()}` : null, o.boss ? `Destroy the ${def.skin.names.colossus}` : null, o.exit].filter(Boolean).map(t => `<li>${t}</li>`).join('');
+  $('brObj').innerHTML = [`${o.verb} ${M.objNeed} ${o.item.toLowerCase()}s`, o.key ? `Find the ${o.key.toLowerCase()}` : null, o.boss ? `Destroy ${bossName(def)}` : null, o.exit].filter(Boolean).map(t => `<li>${t}</li>`).join('');
   const types = [...new Set(def.rooms.flatMap(r => [...Object.keys(r.enemies || {}), ...Object.keys(r.wave2 || {}), ...(r.boss ? [r.boss] : [])]))];
   $('brThreats').innerHTML = types.map(t => `<span>${def.skin.names[t] || EN.TYPES[t].name}</span>`).join('');
   const wps = def.rooms.filter(r => r.weapon).map(r => W[r.weapon].name);
@@ -588,9 +627,10 @@ function completeLevel() {
   const bonus = { S: 5000, A: 3000, B: 1500, C: 500 }[grade];
   s.score += bonus;
   const unlocked = store.get('unlocked', 0); if (M.idx + 1 > unlocked) store.set('unlocked', Math.min(LEVELS.length - 1, M.idx + 1));
-  const last = M.idx === LEVELS.length - 1;
-  $('cpTitle').textContent = 'MISSION COMPLETE';
-  $('cpSub').textContent = last ? `${M.def.name} · REMASTERED PREVIEW COMPLETE · MORE MISSIONS ARE ON THE WAY` : `${M.def.name} · ${M.def.place}`;
+  const last = M.idx === LEVELS.length - 1 || G.standalone;
+  $('cpTitle').textContent = M.idx === LEVELS.length - 1 && !G.standalone ? 'CAMPAIGN COMPLETE' : 'MISSION COMPLETE';
+  $('cpSub').textContent = `${M.def.name} · ${M.def.place}`;
+  $('cpStory').textContent = M.def.outro || '';
   $('cpGrade').textContent = grade; $('cpGrade').className = 'grade g' + grade;
   $('cpStats').innerHTML = [
     ['TIME', fmtTime(t)], ['HOSTILES DESTROYED', kills], ['HEADSHOTS', s.headshots - c.headshots], ['ACCURACY', acc + '%'],
@@ -598,7 +638,7 @@ function completeLevel() {
     ['MISSION SCORE', Math.floor(s.score - c.score).toLocaleString()], ['TOTAL SCORE', Math.floor(s.score).toLocaleString()],
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
   $('btnNext').textContent = last ? 'RETURN TO TITLE' : 'CONTINUE ▶';
-  if (last && !G.cheatsUsed && s.score > store.get('best', 0)) store.set('best', Math.floor(s.score));
+  if (last && !G.standalone && !G.cheatsUsed && s.score > store.get('best', 0)) store.set('best', Math.floor(s.score));
   $('complete').hidden = false; $('hud').hidden = true;
 }
 // ---------------- upgrades ----------------
@@ -748,9 +788,9 @@ function resetRun() {
   G.enemyTimeScale = G.cheats.slowmo ? 0.3 : 1;
   resetArsenal();
 }
-function startCampaign(i = 0) {
+function startCampaign(i = 0, standalone = false) {
   A.initAudio();
-  resetRun();
+  resetRun(); G.standalone = standalone;
   // starting later in the campaign: hand over the weapons earlier missions would have given
   for (let j = 0; j < i; j++) LEVELS[j].rooms.forEach(r => { if (r.weapon) unlock(r.weapon); });
   if (i > 0) { P.maxHp += 25 * Math.min(2, i); P.hp = P.maxHp; arsenal.grenades = 3; }
@@ -791,7 +831,7 @@ function toTitle() {
   $('title').hidden = false; G.state = 'title';
   $('bestScore').textContent = store.get('best', 0).toLocaleString();
   document.exitPointerLock && document.exitPointerLock();
-  loadLevel(store.get('unlocked', 0)); A.playAmbience(M.def.ambience);
+  loadLevel(M ? M.idx : 0); A.playAmbience(M.def.ambience); // the last mission's assets are the ones in memory
 }
 
 // ---------------- menus ----------------
@@ -804,13 +844,13 @@ function syncMenu() {
 $('btnDeploy').onclick = () => { goFullscreen(); A.initAudio(); A.sfxUI('select'); startCampaign(0); };
 $('btnMissions').onclick = () => {
   A.initAudio(); A.sfxUI('select');
-  const un = store.get('unlocked', 0);
-  $('msList').innerHTML = LEVELS.map((l, i) => `<button class="mission ${i > un ? 'locked' : ''}" data-i="${i}" ${i > un ? 'disabled' : ''} style="--a:#${new THREE.Color(l.theme.accent).getHexString()}"><small>MISSION ${i + 1}</small><b>${l.name}</b><span>${l.place}</span><em>${i > un ? 'LOCKED · COMPLETE MISSION ' + i : 'DEPLOY ▶'}</em></button>`).join('');
-  $('msList').querySelectorAll('.mission:not(.locked)').forEach(b => b.onclick = () => { A.sfxUI('select'); startCampaign(+b.dataset.i); });
+  // every mission can be played on its own: it starts with the weapons earlier missions would have handed over and ends back at the title
+  $('msList').innerHTML = LEVELS.map((l, i) => `<button class="mission" data-i="${i}" style="--a:#${new THREE.Color(l.theme.accent).getHexString()}${l.art ? `;background-image:linear-gradient(180deg,rgba(5,8,12,.55),rgba(5,8,12,.92)),url(${l.art});background-size:cover;background-position:center` : ''}"><small>MISSION ${i + 1}</small><b>${l.name}</b><span>${l.place}</span><em>PLAY STANDALONE ▶</em></button>`).join('');
+  $('msList').querySelectorAll('.mission').forEach(b => b.onclick = () => { A.sfxUI('select'); startCampaign(+b.dataset.i, true); });
   $('missions').hidden = false;
 };
 $('btnBegin').onclick = () => { goFullscreen(); A.sfxUI('select'); beginMission(); };
-$('btnNext').onclick = () => { A.sfxUI('select'); $('complete').hidden = true; if (M.idx === LEVELS.length - 1) toTitle(); else openUpgrade(); };
+$('btnNext').onclick = () => { A.sfxUI('select'); $('complete').hidden = true; if (M.idx === LEVELS.length - 1 || G.standalone) toTitle(); else openUpgrade(); };
 $('btnDiff').onclick = () => { G.difficulty = (G.difficulty + 1) % 3; store.set('difficulty', G.difficulty); A.initAudio(); A.sfxUI('select'); syncMenu(); };
 $('btnQual').onclick = () => { G.quality = (G.quality + 1) % 3; store.set('quality', G.quality); applyQuality(); A.initAudio(); A.sfxUI('select'); syncMenu(); };
 $('btnManual').onclick = () => { A.initAudio(); A.sfxUI('select'); $('manual').hidden = false; };

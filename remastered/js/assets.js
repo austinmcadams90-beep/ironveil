@@ -14,12 +14,12 @@ function shrink(t, max) {
 function shrinkAll(max) {
   const seen = new Set(), one = (t) => { if (t && !seen.has(t)) { seen.add(t); shrink(t, max); } };
   for (const s of Object.values(ASSETS.tex)) { one(s.map); one(s.normal); one(s.arm); }
-  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns), ...Object.values(ASSETS.enemies)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
+  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns), ...Object.values(ASSETS.enemies), ...Object.values(ASSETS.props)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
 }
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
-export const ASSETS = { tex: {}, models: {}, guns: {}, enemies: {}, robot: null, hdr: null, failed: [] };
+export const ASSETS = { tex: {}, models: {}, guns: {}, enemies: {}, props: {}, robot: null, hdr: null, failed: [] };
 
 const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', 'rusty_metal_sheet', 'painted_metal_shutter'];
 // Weapons with a scanned-style model (made with Tripo from concept art); the rest use procedural models.
@@ -74,10 +74,30 @@ export async function loadAssets(onProgress = () => { }) {
       ASSETS.guns[id] = { scene: g.scene };
     }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: gun model failed to load, using the procedural one:', id, err); }));
   }
-  for (const id of ENEMY_MODELS) {
-    track(unpack(`assets/enemies/${id}.json`).then((buf) => gl.parseAsync(buf, '')).then((g) => {
+  for (const id of ENEMY_MODELS) track(loadEnemy(id));
+  track(loadProp('powercell'));
+  track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
+    const d = hl.parse(buf);
+    const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
+    t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true;
+    t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; ASSETS.hdr = t;
+  }).catch(() => { ASSETS.failed.push('night-sky lighting'); }));
+
+  await Promise.all(jobs);
+  if (G.touch) shrinkAll(512); // phones: quarter the graphics memory the textures use
+  return ASSETS;
+}
+
+
+// One creature model (base64 .glb from Tripo, rigged + animated, or static), loaded when a mission needs it.
+const _gl = new GLTFLoader();
+function loadEnemy(id) {
+  if (ASSETS.enemies[id]) return Promise.resolve();
+  const gl = _gl;
+  return unpack(`assets/enemies/${id}.json`).then((buf) => gl.parseAsync(buf, '')).then((g) => {
       let mat = null;
       g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; mat ||= o.material; } });
+      if (!g.animations.length) { g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; } }); }
       g.scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g.scene, true);
       // Keep the clips in place: the creature moves by game logic, not by the animation's root motion. Tripo's clips carry
@@ -93,18 +113,37 @@ export async function loadAssets(onProgress = () => { }) {
         for (let i = 0; i < v.length; i += 3) { const d = k.fromArray(v, i).dot(up); k.copy(up).multiplyScalar(d).add(h0); k.toArray(v, i); }
       }
       ASSETS.enemies[id] = { scene: g.scene, animations: g.animations, material: mat, height: box.max.y - box.min.y, minY: box.min.y, box };
-    }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: enemy model failed to load, using the procedural one:', id, err); }));
-  }
-  track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
-    const d = hl.parse(buf);
-    const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
-    t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true;
-    t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; ASSETS.hdr = t;
-  }).catch(() => { ASSETS.failed.push('night-sky lighting'); }));
+    }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: enemy model failed to load, using the procedural one:', id, err); });
+}
 
+// Static models made with Tripo (objective items): base64 .glb, centred and measured.
+function loadProp(id) {
+  if (ASSETS.props[id]) return Promise.resolve();
+  return unpack(`assets/props/${id}.json`).then((buf) => _gl.parseAsync(buf, '')).then((g) => {
+    g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.geometry.userData.shared = true; if (o.material) o.material.userData.shared = true; } });
+    const box = new THREE.Box3().setFromObject(g.scene);
+    ASSETS.props[id] = { scene: g.scene, size: box.getSize(new THREE.Vector3()), center: box.getCenter(new THREE.Vector3()), min: box.min.clone() };
+  }).catch((err) => { console.warn('IRONVEIL: prop failed to load:', id, err); });
+}
+const _tl = new THREE.TextureLoader();
+function loadTex(name) {
+  if (ASSETS.tex[name]) return Promise.resolve();
+  const tex = (url, srgb) => new Promise((res) => _tl.load(url, (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (G.touch) shrink(t, 512); res(t); }, undefined, () => res(null)));
+  return Promise.all([tex(`assets/textures/${name}/Diffuse.jpg`, true), tex(`assets/textures/${name}/nor_gl.jpg`), tex(`assets/textures/${name}/arm.jpg`)])
+    .then(([map, normal, arm]) => { if (map && normal && arm) ASSETS.tex[name] = { map, normal, arm }; else ASSETS.failed.push(name + ' texture'); });
+}
+function freeTree(root) { root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (o.material[k]) o.material[k].dispose(); o.material.dispose(); } }); }
+// Before a mission: load its creature models and surface textures, and release the ones the last mission used that this
+// one doesn't (keeps graphics memory to one mission's worth on low-end PCs and phones).
+export async function loadLevelAssets(def, onProgress = () => { }) {
+  if (LITE) { onProgress(1); return; }
+  const needE = new Set(def.enemyModels || ENEMY_MODELS), needT = new Set(def.theme.tex ? Object.values(def.theme.tex) : TEXTURES);
+  for (const id of Object.keys(ASSETS.enemies)) if (!needE.has(id)) { freeTree(ASSETS.enemies[id].scene); delete ASSETS.enemies[id]; }
+  for (const name of Object.keys(ASSETS.tex)) if (!needT.has(name)) { const t = ASSETS.tex[name]; t.map.dispose(); t.normal.dispose(); t.arm.dispose(); delete ASSETS.tex[name]; for (const k of Object.keys(texCache)) if (k.startsWith(name + '@')) { const c = texCache[k]; c.map.dispose(); c.normal.dispose(); c.arm.dispose(); delete texCache[k]; } }
+  const jobs = [...[...needE].map(loadEnemy), ...[...needT].map(loadTex)];
+  let done = 0; jobs.forEach((p) => p.finally(() => onProgress(++done / jobs.length)));
   await Promise.all(jobs);
-  if (G.touch) shrinkAll(512); // phones: quarter the graphics memory the textures use
-  return ASSETS;
+  if (G.touch) shrinkAll(512);
 }
 
 // PBR material from a Poly Haven texture set (ARM = ambient occlusion / roughness / metalness packed in R/G/B)

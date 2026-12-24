@@ -12,7 +12,7 @@ export const world = { jumpPads: [], spawnPoints: [], portals: [], pickupSpots: 
 
 const skyVert = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix*vec4(position,1.0); gl_Position = projectionMatrix*p; gl_Position.z = gl_Position.w; }`;
 const skyFrag = `
-varying vec3 vDir; uniform float uTime; uniform vec3 uHor, uMid, uTop; uniform float uAurora;
+varying vec3 vDir; uniform float uTime; uniform vec3 uHor, uMid, uTop; uniform float uAurora, uSpace;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
 float fbm(vec2 p){ float s=0.0,a=0.5; for(int i=0;i<6;i++){ s+=a*n(p); p*=2.03; a*=0.5; } return s; }
@@ -22,14 +22,27 @@ void main(){
   col = mix(col, uTop, smoothstep(0.15, 0.7, y));
   vec2 uv = d.xz / max(0.08, y + 0.15) * 1.4;
   float c = fbm(uv + vec2(uTime*0.01, uTime*0.004)), c2 = fbm(uv*2.3 - vec2(uTime*0.006, 0.0));
-  float cloud = smoothstep(0.45, 0.85, c*0.7 + c2*0.4) * smoothstep(-0.05, 0.25, y);
+  float cloud = smoothstep(0.45, 0.85, c*0.7 + c2*0.4) * smoothstep(-0.05, 0.25, y) * (1.0 - uSpace);
   col = mix(col, mix(uTop*1.5, uHor*0.6, smoothstep(0.35, 0.0, y)), cloud*0.8);
   float a = sin(d.x*3.0 + uTime*0.15 + fbm(d.xz*3.0)*4.0) * 0.5 + 0.5;
   col += vec3(0.1,0.9,0.5) * uAurora * a * smoothstep(0.15, 0.5, y) * smoothstep(0.9, 0.4, y) * (0.6 + 0.4*fbm(d.xz*6.0 + uTime*0.05));
   vec2 sp = vec2(atan(d.z, d.x)*120.0, y*240.0);
-  col += vec3(step(0.996, h(floor(sp))) * smoothstep(0.15, 0.5, y) * (1.0 - cloud));
+  col += vec3(step(0.996 - uSpace*0.006, h(floor(sp))) * mix(smoothstep(0.15, 0.5, y), 1.0, uSpace) * (1.0 - cloud));
+  if (uSpace > 0.5) {
+    float neb = fbm(d.xy*2.2 + d.z) * fbm(d.zy*3.1 - 1.7);
+    col += vec3(0.35,0.12,0.6) * smoothstep(0.15, 0.45, neb) * 0.5 + vec3(0.05,0.25,0.5) * smoothstep(0.25, 0.5, fbm(d.xz*4.0+3.0)*neb*2.0) * 0.4;
+    vec3 pc = normalize(vec3(0.55, -0.35, -0.76)); float pd = dot(d, pc);
+    if (pd > 0.86) { // the Earth: oceans, cloud bands, a thin bright limb
+      vec2 q = vec2(atan(d.z, d.x), d.y) * 6.0;
+      float land = smoothstep(0.52, 0.56, fbm(q + 11.0)), cl = smoothstep(0.5, 0.75, fbm(q*1.7 + vec2(uTime*0.003, 0.0)));
+      vec3 e = mix(vec3(0.02,0.1,0.32), vec3(0.12,0.22,0.08), land); e = mix(e, vec3(0.9), cl*0.8);
+      float lit = smoothstep(0.86, 0.99, pd) * 0.9 + 0.1;
+      col = mix(col, e * lit * 1.4, smoothstep(0.86, 0.865, pd));
+    }
+    col += vec3(0.25,0.55,1.2) * exp(-abs(pd - 0.862)*120.0) * 0.8;
+  }
   col += uHor * 0.35 * exp(-abs(y)*18.0);
-  if (y < 0.0) col = mix(col, uTop*0.6, smoothstep(0.0, -0.1, y));
+  if (y < 0.0 && uSpace < 0.5) col = mix(col, uTop*0.6, smoothstep(0.0, -0.1, y));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -82,7 +95,7 @@ export function buildLevel(def, scene, renderer) {
   scene.background = new THREE.Color(T.fog);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  const skyU = () => ({ uTime: { value: 0 }, uHor: { value: new THREE.Color(...(T.sky ? T.sky[0] : [0.3, 0.3, 0.35])) }, uMid: { value: new THREE.Color(...(T.sky ? T.sky[1] : [0.15, 0.15, 0.2])) }, uTop: { value: new THREE.Color(...(T.sky ? T.sky[2] : [0.05, 0.05, 0.08])) }, uAurora: { value: def.id === 'cryo' ? 1 : 0 } });
+  const skyU = () => ({ uTime: { value: 0 }, uHor: { value: new THREE.Color(...(T.sky ? T.sky[0] : [0.3, 0.3, 0.35])) }, uMid: { value: new THREE.Color(...(T.sky ? T.sky[1] : [0.15, 0.15, 0.2])) }, uTop: { value: new THREE.Color(...(T.sky ? T.sky[2] : [0.05, 0.05, 0.08])) }, uAurora: { value: def.id === 'cryo' ? 1 : 0 }, uSpace: { value: T.space || 0 } });
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({ vertexShader: skyVert, fragmentShader: skyFrag, uniforms: skyU(), side: THREE.BackSide })));
   const s1 = new THREE.MeshBasicMaterial({ color: new THREE.Color(T.accent).multiplyScalar(3) }), s2 = new THREE.MeshBasicMaterial({ color: new THREE.Color(T.light).multiplyScalar(3) });
   for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(60, 1, 1), i % 2 ? s1 : s2); s.position.set(0, 20, -40 + i * 16); envScene.add(s); }
@@ -109,10 +122,12 @@ export function buildLevel(def, scene, renderer) {
   // ---------- materials ----------
   const tx = textures(def);
   [tx.fl.map, tx.fl.roughnessMap, tx.fl.normalMap].forEach(t => t.repeat.set(W * CELL / 8, H * CELL / 8));
-  const REAL = !!ASSETS.tex.factory_wall;
-  const floorMat = REAL ? pbr('concrete_floor_worn_001', 1, { envMapIntensity: 1.1 }) : new THREE.MeshStandardMaterial({ map: tx.fl.map, roughnessMap: tx.fl.roughnessMap, normalMap: tx.fl.normalMap, color: T.floor, roughness: 1, metalness: 0.35, envMapIntensity: 1.2 });
-  const wallMat = REAL ? pbr('factory_wall', 1, { color: 0x8a9a8a }) : new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, roughnessMap: tx.pn.roughnessMap, emissiveMap: tx.pn.emissiveMap, emissive: new THREE.Color(T.accent), emissiveIntensity: 1.4, metalness: 0.5, roughness: 1 });
-  const pillarMat = REAL ? pbr('rusty_metal_sheet', 1) : null;
+  const TX = T.tex || { floor: 'concrete_floor_worn_001', wall: 'factory_wall', pillar: 'rusty_metal_sheet', plate: 'metal_plate_02', door: 'painted_metal_shutter' };
+  const TN = T.tint || { floor: 0xffffff, wall: 0x8a9a8a, pillar: 0xffffff, door: 0xb8c0c8 };
+  const REAL = !!(ASSETS.tex[TX.floor] && ASSETS.tex[TX.wall]);
+  const floorMat = REAL ? pbr(TX.floor, 1, { envMapIntensity: 1.1, color: TN.floor }) : new THREE.MeshStandardMaterial({ map: tx.fl.map, roughnessMap: tx.fl.roughnessMap, normalMap: tx.fl.normalMap, color: T.floor, roughness: 1, metalness: 0.35, envMapIntensity: 1.2 });
+  const wallMat = REAL ? pbr(TX.wall, 1, { color: TN.wall }) : new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, roughnessMap: tx.pn.roughnessMap, emissiveMap: tx.pn.emissiveMap, emissive: new THREE.Color(T.accent), emissiveIntensity: 1.4, metalness: 0.5, roughness: 1 });
+  const pillarMat = REAL ? pbr(TX.pillar, 1, { color: TN.pillar }) : null;
   const crateMat = new THREE.MeshStandardMaterial({ map: tx.cr.map, normalMap: tx.cr.normalMap, metalness: 0.5, roughness: 0.6, color: def.id === 'labs' ? 0xc8d4dc : def.id === 'cryo' ? 0xb8c8d8 : def.id === 'hive' ? 0x8a5a6a : 0xffffff });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x22252c, metalness: 0.85, roughness: 0.35 });
   const neonA = new THREE.MeshBasicMaterial({ color: new THREE.Color(T.accent).multiplyScalar(2.2) });
@@ -123,10 +138,10 @@ export function buildLevel(def, scene, renderer) {
   if (REAL) {
     const rep = W * CELL / 4, repZ = H * CELL / 4;
     for (const k of ['map', 'normalMap', 'aoMap', 'metalnessMap']) floorMat[k].repeat.set(rep, repZ);
-    floorMat.roughnessMap = tx.fl.roughnessMap; floorMat.roughnessMap.repeat.set(W * CELL / 8, H * CELL / 8); // wet puddles
+    if (T.weather === 'rain' || T.weather === 'bubbles') { floorMat.roughnessMap = tx.fl.roughnessMap; floorMat.roughnessMap.repeat.set(W * CELL / 8, H * CELL / 8); } // wet puddles
     floorMat.metalness = 0.25; floorMat.roughness = 0.95;
     // corridors get riveted steel plates
-    const plate = pbr('metal_plate_02', 1, { envMapIntensity: 1 });
+    const plate = pbr(TX.plate, 1, { envMapIntensity: 1, color: TN.floor }) || pbr('metal_plate_02', 1, { envMapIntensity: 1 });
     const plates = [];
     def.corridors.forEach(c => c.cells.forEach(([x, y]) => { const g = new THREE.PlaneGeometry(CELL, CELL); g.rotateX(-Math.PI / 2); g.translate(cx(x), 0.012, cz(y)); plates.push(g); }));
     if (plates.length) { const pm = new THREE.Mesh(mergeGeometries(plates), plate); pm.receiveShadow = true; root.add(pm); }
@@ -194,7 +209,7 @@ export function buildLevel(def, scene, renderer) {
     const alongX = at(d.x - 1, d.y) === 0 && at(d.x + 1, d.y) === 0; // walls left/right -> passage runs along z, panel spans x
     const g = new THREE.Group(); g.position.set(cx(d.x), 0, cz(d.y)); if (!alongX) g.rotation.y = Math.PI / 2; root.add(g);
     const statusMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const panelMat = sharedPanel || (sharedPanel = (REAL && pbr('painted_metal_shutter', 0.5, { color: 0xb8c0c8 })) || new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, color: 0x9aa4b0, metalness: 0.7, roughness: 0.45 }));
+    const panelMat = sharedPanel || (sharedPanel = (REAL && pbr(TX.door, 0.5, { color: TN.door })) || new THREE.MeshStandardMaterial({ map: tx.pn.map, normalMap: tx.pn.normalMap, color: 0x9aa4b0, metalness: 0.7, roughness: 0.45 }));
     const panels = [];
     for (const s of [-1, 1]) {
       const p = new THREE.Group(); g.add(p);
@@ -242,13 +257,13 @@ export function buildLevel(def, scene, renderer) {
       const c = take(coverOK); if (!c) break; occupied[c[1] * W + c[0]] = 1;
       const x0 = cx(c[0]) + (rng() - 0.5), z0 = cz(c[1]) + (rng() - 0.5), wide = rng() < 0.4;
       const hw = wide ? 1.5 : 0.9, hd = 0.9;
-      const crate = prop('old_military_crate', { width: wide ? 2.8 : 1.8 });
+      const crate = def.theme.deco === 'alien' ? alienPod(wide) : prop('old_military_crate', { width: wide ? 2.8 : 1.8 });
       if (crate) {
         const rot = rng() < 0.5 ? 0 : Math.PI / 2, sz = crate.userData.size;
         crate.position.set(x0, 0, z0); crate.rotation.y = rot + (rng() - 0.5) * 0.15; root.add(crate);
         const ex = (rot ? sz.z : sz.x) / 2, ez = (rot ? sz.x : sz.z) / 2;
         addCollider(x0 - ex, 0, z0 - ez, x0 + ex, sz.y, z0 + ez, 'prop');
-        const top = rng() < 0.5 ? prop('old_military_crate', { width: 1.5 }) : null;
+        const top = rng() < 0.5 && def.theme.deco !== 'alien' ? prop('old_military_crate', { width: 1.5 }) : null;
         if (top) { top.position.set(x0 + (rng() - 0.5) * 0.3, sz.y, z0); top.rotation.y = rot + rng() * 0.4; root.add(top); addCollider(x0 - ex * 0.8, sz.y, z0 - ez * 0.8, x0 + ex * 0.8, sz.y + top.userData.size.y, z0 + ez * 0.8, 'prop'); }
       } else {
         root.add(solidMesh(x0 - hw, 0, z0 - hd, x0 + hw, 1.25, z0 + hd, crateMat));
@@ -262,7 +277,7 @@ export function buildLevel(def, scene, renderer) {
       const ring = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 1.7), i % 2 ? neonA : neonB); ring.position.set(x0, 2.2, z0); root.add(ring);
     }
     decorate(def, r, take, coverOK, occupied, W, wallH, rng, { darkMat, neonA, neonB, crateMat });
-    if (REAL) wallDressing(r, rng);
+    if (REAL && def.theme.deco !== 'alien') wallDressing(r, rng);
     // trims along the room's walls + ceiling lamps
     const x0 = r.x * CELL, z0 = r.y * CELL, x1 = (r.x + r.w) * CELL, z1 = (r.y + r.h) * CELL;
     for (const yy of [0.12, wallH - 0.35]) {
@@ -323,6 +338,14 @@ export function buildLevel(def, scene, renderer) {
   G.bounds = level.bounds;
   return level;
 
+  // Veil cargo: chitin seed pods with a glowing seam (stand-ins for crates, same footprint and collision)
+  function alienPod(wide) {
+    const g = new THREE.Group(), w = wide ? 2.6 : 1.6, hgt = wide ? 1.3 : 1.5;
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), alienMat()); shell.scale.set(w, hgt * 0.95, 1.5); shell.position.y = hgt * 0.47; shell.castShadow = true; shell.receiveShadow = true; g.add(shell);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.025, 6, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(T.accent).multiplyScalar(2.4) })); seam.scale.set(w * 1.01, 1.52, 1); seam.rotation.x = Math.PI / 2; seam.position.y = hgt * 0.47; g.add(seam);
+    g.userData.size = new THREE.Vector3(w, hgt, 1.5); return g;
+  }
+  function alienMat() { return alienMat.m ||= (pbr(TX.wall, 0.5, { color: 0x7050a0, metalness: 0.3, envMapIntensity: 1.2 }) || new THREE.MeshStandardMaterial({ color: 0x3a2850, roughness: 0.35, metalness: 0.4 })); }
   function solidMesh(x0, y0, z0, x1, y1, z1, mat) {
     addCollider(x0, y0, z0, x1, y1, z1, 'prop');
     const m = new THREE.Mesh(worldBox(x0, y0, z0, x1, y1, z1, 2), mat); m.castShadow = true; m.receiveShadow = true; return m;
@@ -371,6 +394,31 @@ export function buildLevel(def, scene, renderer) {
           const scr = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.05), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x30ffd0).multiplyScalar(1.4) })); scr.position.set(x - 0.5, 1.35, z - 0.3); scr.rotation.x = -0.2; root.add(scr);
           addCollider(x - 1.2, 0, z - 0.55, x + 1.2, 1.05, z + 0.55, 'prop');
         }
+      } else if (kind === 'alien') { // crystal clusters growing out of the deck, ribbed chitin stalks
+        const cry = new THREE.MeshStandardMaterial({ color: 0x60e8ff, emissive: new THREE.Color(rng() < 0.5 ? T.accent : T.accent2), emissiveIntensity: 1.1, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.9 });
+        for (let k = 0; k < 5; k++) { const h = 0.8 + rng() * 2.2; const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.35 + rng() * 0.25, 0), cry); cr.scale.set(1, h * 1.6, 1); cr.position.set(x + (rng() - 0.5) * 1.4, h * 0.5, z + (rng() - 0.5) * 1.4); cr.rotation.set((rng() - 0.5) * 0.6, rng() * 3, (rng() - 0.5) * 0.6); root.add(cr); }
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, wallH * 0.8, 7, 6), alienMat()); stalk.position.set(x - 0.9, wallH * 0.4, z + 0.8); stalk.rotation.z = (rng() - 0.5) * 0.3; root.add(stalk);
+        addCollider(x - 1, 0, z - 1, x + 1, 1.8, z + 1, 'prop');
+      } else if (kind === 'fallout') { // leaking waste drums, rubble, a warning sign
+        const glowG = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x8aff30).multiplyScalar(1.6) });
+        if (REAL && ASSETS.models.barrel_03 && rng() < 0.6) {
+          for (let k = 0; k < 3; k++) { const b = prop('barrel_03', { height: 1.05 }); b.position.set(x + (k - 1) * 0.72, 0, z + (k % 2) * 0.55); b.rotation.set(k === 2 ? 1.45 : 0, rng() * 6, 0); if (k === 2) b.position.y = 0.36; root.add(b); }
+          const pool = new THREE.Mesh(new THREE.CircleGeometry(0.9, 20), glowG); pool.rotation.x = -Math.PI / 2; pool.position.set(x + 0.9, 0.02, z + 0.6); root.add(pool);
+          addCollider(x - 1.1, 0, z - 0.35, x + 1.1, 1.05, z + 0.9, 'prop');
+        } else {
+          const rub = pbr(TX.wall, 0.5, { color: 0x9a9080 }) || M.darkMat;
+          for (let k = 0; k < 6; k++) { const sz = 0.3 + rng() * 0.7; const b = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), rub); b.position.set(x + (rng() - 0.5) * 1.8, sz * 0.5, z + (rng() - 0.5) * 1.8); b.rotation.set(rng() * 3, rng() * 3, rng() * 3); b.castShadow = true; root.add(b); }
+          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.04), new THREE.MeshStandardMaterial({ color: 0xffd020, emissive: 0x302800, roughness: 0.6 })); sign.position.set(x, 1.6, z); sign.rotation.set(0.1, rng() * 3, 0.785); root.add(sign);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.6, 6), M.darkMat); post.position.set(x, 0.8, z); root.add(post);
+          addCollider(x - 1, 0, z - 1, x + 1, 1.2, z + 1, 'prop');
+        }
+      } else if (kind === 'abyss') { // bioluminescent anemones and swaying kelp
+        const stem = new THREE.MeshStandardMaterial({ color: 0x1a3a30, roughness: 0.6 });
+        for (let k = 0; k < 4; k++) { const h = 2 + rng() * (wallH - 3); const kelp = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, h, 5, 4), stem); kelp.position.set(x + (rng() - 0.5) * 1.6, h / 2, z + (rng() - 0.5) * 1.6); root.add(kelp); world.animated.push({ type: 'sway', m: kelp, ph: rng() * 6 }); }
+        const bulb = new THREE.MeshStandardMaterial({ color: 0x103830, emissive: new THREE.Color(rng() < 0.5 ? T.accent : T.accent2), emissiveIntensity: 1.4, roughness: 0.3 });
+        for (let k = 0; k < 3; k++) { const s = 0.25 + rng() * 0.3; const an = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), bulb); an.scale.y = 0.7; an.position.set(x + (rng() - 0.5) * 1.4, s * 0.5, z + (rng() - 0.5) * 1.4); root.add(an); world.animated.push({ type: 'pulse', m: an, s, ph: rng() * 6 }); }
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8, 1), pbr(TX.wall, 0.5, { color: 0x6a8a90 }) || M.darkMat); rock.scale.y = 0.6; rock.position.set(x, 0.3, z); rock.castShadow = true; root.add(rock);
+        addCollider(x - 1, 0, z - 1, x + 1, 1.2, z + 1, 'prop');
       } else if (kind === 'ice') {
         const iceMat = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, emissive: 0x2a80c0, emissiveIntensity: 0.6, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.85 });
         for (let k = 0; k < 4; k++) { const h = 1 + rng() * 2.2; const cr = new THREE.Mesh(new THREE.ConeGeometry(0.3 + rng() * 0.3, h, 5), iceMat); cr.position.set(x + (rng() - 0.5) * 1.6, h / 2, z + (rng() - 0.5) * 1.6); cr.rotation.set((rng() - 0.5) * 0.5, rng() * 3, (rng() - 0.5) * 0.5); root.add(cr); }
@@ -396,18 +444,20 @@ function makeWeather(kind, roof, wallH) {
     obj.frustumCulled = false;
     return { kind, obj, pos, vel, N, line: true };
   }
-  const N = kind === 'snow' ? (G.quality === 0 ? (G.touch ? 800 : 1500) : 3000) : (G.touch ? 400 : 700);
+  const N = kind === 'ash' ? (G.quality === 0 ? 900 : 2200) : kind === 'bubbles' ? (G.touch ? 300 : 600) : kind === 'snow' ? (G.quality === 0 ? (G.touch ? 800 : 1500) : 3000) : (G.touch ? 400 : 700);
   const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3);
   const top = roof ? wallH - 0.2 : 26;
   for (let i = 0; i < N; i++) {
     pos.set([(Math.random() - 0.5) * 60, Math.random() * top, (Math.random() - 0.5) * 60], i * 3);
     if (kind === 'snow') vel.set([(Math.random() - 0.5) * 1.5 + 1.2, -(1.5 + Math.random() * 1.5), (Math.random() - 0.5) * 1.5], i * 3);
+    else if (kind === 'ash') vel.set([(Math.random() - 0.5) * 0.8 + 0.5, -(0.5 + Math.random() * 0.7), (Math.random() - 0.5) * 0.8], i * 3);
+    else if (kind === 'bubbles') vel.set([(Math.random() - 0.5) * 0.2, 0.8 + Math.random() * 1.2, (Math.random() - 0.5) * 0.2], i * 3);
     else if (kind === 'spores') vel.set([(Math.random() - 0.5) * 0.4, 0.2 + Math.random() * 0.4, (Math.random() - 0.5) * 0.4], i * 3);
     else vel.set([(Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.15], i * 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-  const col = kind === 'snow' ? 0xffffff : kind === 'spores' ? 0xff60c0 : 0xd8fff0;
-  const mat = new THREE.PointsMaterial({ color: col, size: kind === 'snow' ? 0.12 : kind === 'spores' ? 0.1 : 0.04, map: makeGlow(64), transparent: true, opacity: kind === 'snow' ? 0.85 : 0.6, depthWrite: false, blending: kind === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending, sizeAttenuation: true });
+  const col = kind === 'snow' ? 0xffffff : kind === 'ash' ? 0x9a9488 : kind === 'bubbles' ? 0xa0fff0 : kind === 'motes' ? 0x60d0ff : kind === 'spores' ? 0xff60c0 : 0xd8fff0;
+  const mat = new THREE.PointsMaterial({ color: col, size: kind === 'snow' ? 0.12 : kind === 'ash' ? 0.07 : kind === 'bubbles' ? 0.08 : kind === 'motes' ? 0.06 : kind === 'spores' ? 0.1 : 0.04, map: makeGlow(64), transparent: true, opacity: kind === 'snow' ? 0.85 : kind === 'ash' ? 0.7 : 0.6, depthWrite: false, blending: kind === 'snow' || kind === 'ash' ? THREE.NormalBlending : THREE.AdditiveBlending, sizeAttenuation: true });
   const obj = new THREE.Points(g, mat); obj.frustumCulled = false;
   return { kind, obj, pos, vel, N, top };
 }
@@ -464,6 +514,7 @@ export function updateWorld(dt, camPos) {
   }
   for (const a of world.animated) {
     if (a.type === 'bob') a.m.position.y = a.y0 + Math.sin(G.time * 1.2 + a.ph) * 0.15;
+    else if (a.type === 'sway') { a.m.rotation.z = Math.sin(G.time * 0.9 + a.ph) * 0.12; a.m.rotation.x = Math.cos(G.time * 0.7 + a.ph) * 0.1; }
     else if (a.type === 'pulse') { const k = 1 + Math.sin(G.time * 2 + a.ph) * 0.07; a.m.scale.set(k, 1.3 * k, k); }
   }
   // weather follows the camera

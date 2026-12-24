@@ -68,16 +68,54 @@ const TRIPO = {
   ripper:     { model: 'ripper', h: 1.25, quad: true },
   volatile:   { model: 'ripper', h: 0.85, quad: true, core: true, tint: 0xff7020 },
 };
+// Each later mission brings its own creatures: one rigged model plays several roles (scaled and tinted), and models with
+// no rig (floating things, the trench boss) are animated in code instead. 'static' models keep the original procedural
+// archetype's parts (hidden) so that type's AI still has its rotors, arms and gun mounts to drive.
+const BIPED = (model, h, x = {}) => ({ model, h, muzzle: ['R_Hand', 0, 0, 0.12], ...x });
+const TRIPO_SETS = {
+  veil: {
+    trooper: BIPED('veilborn', 2.05),
+    spitter: BIPED('veilborn', 1.9, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x30ffa0 }),
+    ripper: BIPED('veilborn', 1.7, { tint: 0xb040ff }),
+    juggernaut: BIPED('veilborn', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x5010a0, wide: 1.35 }),
+    wasp: { model: 'drifter', h: 1.0, static: true },
+    hive: { model: 'drifter', h: 2.0, static: true, tint: 0xff50c0 },
+    volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0xff7020 },
+  },
+  ashfall: {
+    trooper: BIPED('ghoul', 1.9),
+    spitter: BIPED('ghoul', 1.85, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x60ff30 }),
+    ripper: BIPED('ghoul', 1.75, { tint: 0xc08060 }),
+    volatile: BIPED('ghoul', 1.6, { core: true, tint: 0x80ff20 }),
+    juggernaut: BIPED('ghoul', 3.2, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x506030, wide: 1.4 }),
+  },
+  abyss: {
+    trooper: BIPED('deepone', 2.0),
+    spitter: BIPED('deepone', 1.9, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x30ffd0 }),
+    ripper: BIPED('deepone', 1.7, { tint: 0x2060ff }),
+    juggernaut: BIPED('deepone', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x103050, wide: 1.4 }),
+    wasp: { model: 'drifter', h: 1.0, static: true, tint: 0x20e0c0 },
+    hive: { model: 'drifter', h: 2.0, static: true, tint: 0x20a0ff },
+    volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0x40ffd0 },
+    colossus: { model: 'mother', h: 7.0, static: true, heavy: true },
+  },
+};
+// the creature models for the current mission (falls back to Mission 1's set)
+function tripoFor(typeId) {
+  const set = G.level && G.level.def.enemySet && TRIPO_SETS[G.level.def.enemySet];
+  const C = set ? set[typeId] : TRIPO[typeId];
+  return C && ASSETS.enemies && ASSETS.enemies[C.model] ? C : null;
+}
 // Tripo's 'shoot' preset is a dive into a sideways kneel, so shooters keep their gait and fire straight ahead instead.
 const CLIP_STATE = { idle: 'Idle', walk: 'Walking', run: 'Running', slash: 'Punch', fall: 'Death', 'preset:quadruped:walk': 'Walking' };
-function tripoHits(id, h) {
-  if (TRIPO[id].quad) return [[0, 0.78 * h, 0.3 * h, 0.2 * h, 'head'], [0, 0.6 * h, -0.02 * h, 0.36 * h, 'body'], [0, 0.3 * h, 0, 0.32 * h, 'body']];
-  const w = id === 'juggernaut' ? 1.35 : 1;
+function tripoHits(C, h) {
+  if (C.quad) return [[0, 0.78 * h, 0.3 * h, 0.2 * h, 'head'], [0, 0.6 * h, -0.02 * h, 0.36 * h, 'body'], [0, 0.3 * h, 0, 0.32 * h, 'body']];
+  const w = C.wide || (C.model === 'juggernaut' ? 1.35 : 1);
   return [[0, 0.88 * h, 0.02 * h, 0.085 * h * w, 'head'], [0, 0.68 * h, 0, 0.15 * h * w, 'body'], [0, 0.5 * h, 0, 0.14 * h * w, 'body'], [0, 0.25 * h, 0, 0.13 * h * w, 'body'],
     [-0.17 * h * w, 0.66 * h, 0.03 * h, 0.08 * h * w, 'body'], [0.17 * h * w, 0.66 * h, 0.03 * h, 0.08 * h * w, 'body']];
 }
-function buildTripo(typeId, mats, P) {
-  const C = TRIPO[typeId], A0 = ASSETS.enemies[C.model], h = C.h;
+function buildTripo(C, mats, P) {
+  const A0 = ASSETS.enemies[C.model], h = C.h;
   const g = new THREE.Group();
   const m = cloneSkinned(A0.scene);
   const k = h / A0.height;
@@ -111,6 +149,34 @@ function buildTripo(typeId, mats, P) {
   }
   robotPlay({ P }, 'Idle');
   return g;
+}
+// A model with no rig: wrap the archetype's own procedural build (hidden, but still carrying the parts its AI moves) and
+// show the Tripo mesh, which then bobs, sways, breathes and leans in code.
+function buildStatic(C, mats, P, procedural) {
+  const A0 = ASSETS.enemies[C.model], h = C.h, g = new THREE.Group();
+  const proc = procedural(); proc.traverse((o) => { if (o.isMesh) o.visible = false; }); g.add(proc);
+  const holder = new THREE.Group(); holder.position.y = C.lift || 0; g.add(holder);
+  const m = A0.scene.clone(true), k = h / A0.height;
+  m.scale.setScalar(k); m.position.y = -A0.minY * k; m.rotation.y = -Math.PI / 2; // Tripo models face +X
+  m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.material = mats.body; } });
+  holder.add(m);
+  if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * h, 16, 12), mats.eye); P.core.position.set(0, h * 0.25, 0); holder.add(P.core); }
+  P.tripoModel = null; P.staticModel = holder; P.staticH = h; P.staticPh = Math.random() * 10;
+  P.robot = { mixer: { update() {}, timeScale: 1 }, actions: {}, cur: null, tripo: true, static: true };
+  return g;
+}
+function updateStatic(e, dt, spd) {
+  const m = e.P.staticModel, h = e.P.staticH, t = G.time + e.P.staticPh, heavy = e.T.boss;
+  const fz = e.frozen > 0 ? 0 : 1;
+  m.position.y = (m.userData.y0 ??= m.position.y) + Math.sin(t * (heavy ? 0.8 : 2.2)) * h * (heavy ? 0.015 : 0.06) * fz;
+  const br = 1 + Math.sin(t * (heavy ? 1.1 : 3.1)) * (heavy ? 0.02 : 0.05) * fz;
+  m.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
+  // lean into the direction of travel, sway while idle
+  const c = Math.cos(e.yaw), s = Math.sin(e.yaw), fwd = e.vel.x * s + e.vel.z * c, side = e.vel.x * c - e.vel.z * s;
+  m.rotation.x = damp(m.rotation.x, clamp(fwd * 0.05, -0.35, 0.35) + Math.sin(t * 1.3) * 0.04, 5, dt);
+  m.rotation.z = damp(m.rotation.z, clamp(-side * 0.05, -0.35, 0.35) + Math.cos(t * 1.1) * 0.04, 5, dt);
+  if (e.punchT > 0) m.rotation.x -= Math.sin(e.punchT / 0.7 * Math.PI) * 0.08;
+  e.punchT = (e.punchT || 0) - dt;
 }
 // Enemies face the player while they strafe and back off. Turn the body part-way into the direction it is stepping (so a
 // sideways move reads as a diagonal stride rather than a glide), play the walk backwards when it backpedals, and square
@@ -149,6 +215,7 @@ function updateRobot(e, dt, spd) {
   robotPlay(e, want);
   if (R.actions.Running) R.actions.Running.timeScale = clamp(spd / 6, 0.7, 1.6);
   if (R.actions.Walking) R.actions.Walking.timeScale = clamp(spd / 2.2, 0.6, 1.5);
+  if (R.static) { updateStatic(e, dt, spd); return; }
   if (R.tripo) tripoStride(e, dt, spd);
   R.mixer.update(e.frozen > 0 ? 0 : e.stun > 0 ? dt * 0.2 : dt);
   updateAttachments(e);
@@ -456,7 +523,7 @@ export function spawn(typeId, pos, opts = {}) {
   const T = TYPES[typeId];
   const elite = opts.elite ? (typeof opts.elite === 'string' ? ELITES.find(e => e.id === opts.elite) : pick(ELITES)) : null;
   const skin = G.skin || null;
-  const TR = TRIPO[typeId] && ASSETS.enemies && ASSETS.enemies[TRIPO[typeId].model] ? TRIPO[typeId] : null;
+  const TR = tripoFor(typeId);
   const NEW = NEW_MODELS[typeId];
   const eyeHex = NEW ? NEW_STYLE[typeId].eye : skin ? skin.eye : T.eye;
   const RB = !NEW && ASSETS.robot && ROBOT_TYPES[typeId];
@@ -476,7 +543,8 @@ export function spawn(typeId, pos, opts = {}) {
   const rimCol = new THREE.Color(elite ? elite.color : T.boss ? 0xff2020 : skin ? skin.rim : 0xff4a20).multiplyScalar(T.boss ? 2.2 : 2.6);
   addRim(mats.body, rimCol, TR ? 0.2 : RB ? 0.28 : NEW ? 0.4 : 1.0, !!TR); addRim(mats.dark, rimCol, RB ? 0.22 : NEW ? 0.3 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
   const P = {};
-  const group = TR ? buildTripo(typeId, mats, P) : NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
+  const proc = () => NEW ? NEW(mats, P) : MODELS[typeId](mats, P);
+  const group = TR ? (TR.static ? buildStatic(TR, mats, P, proc) : buildTripo(TR, mats, P)) : NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
   if (NEW && !TR) bake(typeId, group, mats);
   if (skin && skin.extra) addExtras(skin.extra, P, group, mats, T);
   const diffHp = [0.75, 1, 1.35][G.difficulty];
@@ -493,7 +561,7 @@ export function spawn(typeId, pos, opts = {}) {
     alive: true, spawnT: T.flying ? 0.6 : 1.0, center: new THREE.Vector3(), strafe: Math.random() < 0.5 ? -1 : 1, strafeT: rand(1, 3),
     losT: 0, los: false, hoverY: T.flying ? Math.min(rand(3.5, 6.5), flyMax()) : 0, walk: Math.random() * 10, lastHit: -10, children: 0, parent: opts.parent || null,
     burst: 0, aimT: 0, phase: 1, attack: null, attackT: 0, padCd: 0, hitPlayerCd: 0, speedMul: elite?.id === 'swift' ? 1.5 : 1, regenDelay: 0,
-    hitSpheres: (TR ? tripoHits(typeId, TR.h) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
+    hitSpheres: (TR && !TR.static ? tripoHits(TR, TR.h) : TR ? (NEW ? NEW_HIT[typeId] : HIT[typeId]) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
   };
   if (elite?.id === 'shielded') {
     const bub = new THREE.Mesh(new THREE.SphereGeometry(T.h * 0.65, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 2.5), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -1193,7 +1261,8 @@ export function updateEnemies(dt0) {
     const c = corpses[i]; c.t -= dt0;
     c.e.P.robot.mixer.update(dt0); updateAttachments(c.e);
     if (c.tip) { c.e.group.rotation.z = Math.min(1.5, c.e.group.rotation.z + dt0 * 4); c.e.P.robot.mixer.timeScale = 0; }
-    if (c.t < 0.9) c.e.group.position.y -= dt0 * 1.4;
+    if (c.e.T.flying && c.e.group.position.y > 0.4) c.e.group.position.y = Math.max(0.4, c.e.group.position.y - dt0 * 7); // drifters drop out of the air
+    else if (c.t < 0.9) c.e.group.position.y -= dt0 * 1.4;
     if (c.t <= 0) { G.scene.remove(c.e.group); corpses.splice(i, 1); }
   }
   // debris physics
