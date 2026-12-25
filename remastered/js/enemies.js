@@ -85,7 +85,7 @@ const TRIPO_SETS = {
   ashfall: {
     trooper: BIPED('ghoul', 1.9),
     spitter: BIPED('ghoul', 1.85, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x60ff30 }),
-    ripper: BIPED('ghoul', 1.75, { tint: 0xc08060 }),
+    ripper: { model: 'hound', h: 1.3, quad: true, alt: BIPED('ghoul', 1.75, { tint: 0xc08060 }) }, // a mutant hound (a feral ghoul if it can't load)
     volatile: BIPED('ghoul', 1.6, { core: true, tint: 0x80ff20 }),
     juggernaut: BIPED('ghoul', 3.2, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x506030, wide: 1.4 }),
   },
@@ -103,7 +103,8 @@ const TRIPO_SETS = {
 // the creature models for the current mission (falls back to Mission 1's set)
 function tripoFor(typeId) {
   const set = G.level && G.level.def.enemySet && TRIPO_SETS[G.level.def.enemySet];
-  const C = set ? set[typeId] : TRIPO[typeId];
+  let C = set ? set[typeId] : TRIPO[typeId];
+  if (C && C.alt && !(ASSETS.enemies && ASSETS.enemies[C.model])) C = C.alt;
   return C && ASSETS.enemies && ASSETS.enemies[C.model] ? C : null;
 }
 // Tripo's 'shoot' preset is a dive into a sideways kneel, so shooters keep their gait and fire straight ahead instead.
