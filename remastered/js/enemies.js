@@ -97,7 +97,7 @@ const TRIPO_SETS = {
     wasp: { model: 'drifter', h: 1.0, static: true, tint: 0x20e0c0 },
     hive: { model: 'drifter', h: 2.0, static: true, tint: 0x20a0ff },
     volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0x40ffd0 },
-    colossus: { model: 'mother', h: 7.0, static: true, heavy: true },
+    colossus: { model: 'mother', h: 7.0, static: true, heavy: true, animSpeed: 0.55 },
   },
 };
 // the creature models for the current mission (falls back to Mission 1's set)
@@ -159,7 +159,7 @@ function buildStatic(C, mats, P, procedural) {
   const holder = new THREE.Group(); holder.position.y = C.lift || 0; g.add(holder);
   const anim = A0.animations && A0.animations.length;
   const m = anim ? cloneSkinned(A0.scene) : A0.scene.clone(true), k = h / A0.height;
-  m.scale.setScalar(k); m.position.y = -A0.minY * k; m.rotation.y = -Math.PI / 2; // Tripo models face +X
+  m.scale.setScalar(k); m.position.y = -A0.minY * k; m.rotation.y = C.rot ?? -Math.PI / 2; // Tripo models face +X
   m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = !anim; o.material = mats.body; } });
   holder.add(m);
   if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * h, 16, 12), mats.eye); P.core.position.set(0, h * 0.25, 0); holder.add(P.core); }
