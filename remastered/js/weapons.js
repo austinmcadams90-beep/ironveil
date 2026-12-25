@@ -502,13 +502,13 @@ const BUILD = {
 
 // Gloved firing hand + sleeve, wrapped round the pistol grip.
 function addHand(g, m) {
-  const h = group(g, 0, -0.075, 0.05); h.rotation.x = 0.3;
+  const h = group(g, 0, -0.075, 0.05); h.rotation.x = 0.3; h.userData.hand = true;
   put(h, rbox(0.052, 0.075, 0.07, 0.018), m.glove, 0.0, 0, 0.01, null, false);
   for (let i = 0; i < 3; i++) put(h, capsule(0.0105, 0.035, 'x'), m.glove, -0.006, 0.018 - i * 0.022, -0.03, null, false);
   put(h, rbox(0.012, 0.05, 0.04, 0.004), m.knuckle, -0.029, 0.0, -0.022, null, false);
   put(h, capsule(0.012, 0.03, 'z'), m.glove, 0.024, 0.04, -0.012, [0.3, 0, 0], false); // thumb
   put(h, rbox(0.054, 0.02, 0.05, 0.006), m.knuckle, 0.0, 0.04, 0.03, null, false);
-  const a = group(g, 0.02, -0.14, 0.24); a.rotation.x = Math.PI / 2 - 0.35;
+  const a = group(g, 0.02, -0.14, 0.24); a.rotation.x = Math.PI / 2 - 0.35; a.userData.hand = true;
   put(a, capsule(0.046, 0.32, 'y'), m.sleeve, 0, 0, 0, null, false);
   put(a, cyl(0.05, 0.05, 0.05, 16, 'y'), m.glove, 0, 0.17, 0, null, false);
   put(a, rbox(0.075, 0.12, 0.035, 0.01), m.knuckle, 0, 0.05, -0.04, null, false);

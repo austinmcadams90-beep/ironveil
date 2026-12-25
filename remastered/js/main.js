@@ -325,7 +325,7 @@ function spawnPickup(kind, pos, timed = true, weapon = null) {
   else if (kind === 'ammo') { body.add(new THREE.Mesh(pickGeo.crate, new THREE.MeshStandardMaterial({ color: 0x3f4a33, metalness: 0.4, roughness: 0.5 }))); const s = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.41), em); body.add(s); }
   else if (kind === 'weapon') {
     const m = arsenal.models[weapon].g.clone(); m.visible = true; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.setScalar(1.7);
-    m.children.slice(-3).forEach(ch => m.remove(ch)); // drop the glove, arm and pad
+    m.children.filter(ch => ch.userData.hand).forEach(ch => m.remove(ch)); // drop the glove and arm (only those: the gun model itself must stay)
     body.add(m); beacon = true;
   } else if (kind === 'objective') {
     beacon = true;
