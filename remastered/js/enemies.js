@@ -85,7 +85,7 @@ const TRIPO_SETS = {
   ashfall: {
     trooper: BIPED('ghoul', 1.9),
     spitter: BIPED('ghoul', 1.85, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x60ff30 }),
-    ripper: { model: 'hound', h: 1.3, quad: true, alt: BIPED('ghoul', 1.75, { tint: 0xc08060 }) }, // a mutant hound (a feral ghoul if it can't load)
+    ripper: { model: 'hound', h: 1.3, quad: true, rot: 0, alt: BIPED('ghoul', 1.75, { tint: 0xc08060 }) }, // a mutant hound (a feral ghoul if it can't load)
     volatile: BIPED('ghoul', 1.6, { core: true, tint: 0x80ff20 }),
     juggernaut: BIPED('ghoul', 3.2, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x506030, wide: 1.4 }),
   },
@@ -121,7 +121,7 @@ function buildTripo(C, mats, P) {
   const m = cloneSkinned(A0.scene);
   const k = h / A0.height;
   m.scale.multiplyScalar(k); m.position.y = -A0.minY * k;
-  m.rotation.y = -Math.PI / 2; // Tripo's rig faces +X; the game's enemies face +Z
+  m.rotation.y = C.rot ?? -Math.PI / 2; // Tripo's rig faces +X; the game's enemies face +Z
   P.tripoModel = m;
   g.add(m);
   const bones = {};
@@ -157,18 +157,25 @@ function buildStatic(C, mats, P, procedural) {
   const A0 = ASSETS.enemies[C.model], h = C.h, g = new THREE.Group();
   const proc = procedural(); proc.traverse((o) => { if (o.isMesh) o.visible = false; }); g.add(proc);
   const holder = new THREE.Group(); holder.position.y = C.lift || 0; g.add(holder);
-  const m = A0.scene.clone(true), k = h / A0.height;
+  const anim = A0.animations && A0.animations.length;
+  const m = anim ? cloneSkinned(A0.scene) : A0.scene.clone(true), k = h / A0.height;
   m.scale.setScalar(k); m.position.y = -A0.minY * k; m.rotation.y = -Math.PI / 2; // Tripo models face +X
-  m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.material = mats.body; } });
+  m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = !anim; o.material = mats.body; } });
   holder.add(m);
   if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * h, 16, 12), mats.eye); P.core.position.set(0, h * 0.25, 0); holder.add(P.core); }
   P.tripoModel = null; P.staticModel = holder; P.staticH = h; P.staticPh = Math.random() * 10;
-  P.robot = { mixer: { update() {}, timeScale: 1 }, actions: {}, cur: null, tripo: true, static: true };
+  let mixer = { update() {}, timeScale: 1 };
+  if (anim) { // a rigged floater (the drifter's tentacles): loop its one clip, a little out of step with the others
+    mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(A0.animations[0]);
+    a.timeScale = (C.animSpeed || 1) * rand(0.85, 1.15); a.play(); mixer.update(Math.random() * 3);
+  }
+  P.robot = { mixer, actions: {}, cur: null, tripo: true, static: true };
   return g;
 }
 function updateStatic(e, dt, spd) {
   const m = e.P.staticModel, h = e.P.staticH, t = G.time + e.P.staticPh, heavy = e.T.boss;
   const fz = e.frozen > 0 ? 0 : 1;
+  e.P.robot.mixer.update(fz ? (e.stun > 0 ? dt * 0.2 : dt) : 0);
   m.position.y = (m.userData.y0 ??= m.position.y) + Math.sin(t * (heavy ? 0.8 : 2.2)) * h * (heavy ? 0.015 : 0.06) * fz;
   const br = 1 + Math.sin(t * (heavy ? 1.1 : 3.1)) * (heavy ? 0.02 : 0.05) * fz;
   m.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));

@@ -76,14 +76,14 @@ export const ALL_LEVELS = [
     brief: 'The escape pod came down where the Veil\'s scout pod did, inside the Kharon exclusion zone. Thirty years of its radiation have turned everything that lived here into something else. The isotope cells that powered Foundry 9 were mined from this reactor. Recover three of the pod\'s isotope cells, find the reactor access card and reach the VTOL.',
     outro: 'The scout pod\'s cells were all tuned to one frequency, aimed straight down: the Hadal Trench, 10,900 metres under the Pacific. Something at the bottom of the sea has been calling the Veil home. That is where this ends.',
     objective: { item: 'ISOTOPE CELL', verb: 'Recover', count: 3, exit: 'Reach the VTOL', key: 'REACTOR ACCESS CARD' },
-    enemySet: 'ashfall', enemyModels: ['ghoul'], art: 'assets/art/ashfall.jpg',
+    enemySet: 'ashfall', enemyModels: ['ghoul', 'hound'], art: 'assets/art/ashfall.jpg',
     theme: {
       sky: [[0.75, 0.42, 0.12], [0.3, 0.3, 0.12], [0.08, 0.09, 0.05]], fog: 0x3a3820, fogD: 0.026, hemi: [0xc0b080, 0x2a2814, 0.75], sun: [0xffc080, 1.25],
       floor: 0x8a8670, wall: [110, 100, 80], accent: 0x8aff30, accent2: 0xffa030, light: 0xffd090, weather: 'ash', deco: 'fallout', ceiling: null,
       tex: { floor: 'concrete_floor_damaged_01', wall: 'broken_brick_wall', pillar: 'rusty_corrugated_iron', plate: 'concrete_debris', door: 'rusty_metal_shutter' },
       tint: { floor: 0xb0a890, wall: 0xa09a88, pillar: 0xffffff, door: 0xd0c8b0 },
     },
-    skin: { body: 0x5a5a40, dark: 0x1a1a10, eye: 0x9aff30, rim: 0x90ff40, extra: null, names: { trooper: 'GHOUL', spitter: 'GLOWSPITTER', ripper: 'FERAL', volatile: 'BLOATER', juggernaut: 'BEHEMOTH' } },
+    skin: { body: 0x5a5a40, dark: 0x1a1a10, eye: 0x9aff30, rim: 0x90ff40, extra: null, names: { trooper: 'GHOUL', spitter: 'GLOWSPITTER', ripper: 'RAD HOUND', volatile: 'BLOATER', juggernaut: 'BEHEMOTH' } },
     music: 0.4, ambience: 'amb_foundry',
     rooms: [
       { name: 'CRASH SITE', x: 2, y: 2, w: 5, h: 5, start: true, items: ['ammo'] },
