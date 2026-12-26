@@ -500,8 +500,8 @@ const BUILD = {
   },
 };
 
-// Gloved firing hand + sleeve, wrapped round the pistol grip.
-function addHand(g, m) {
+// Simple gloved firing hand + sleeve: used when the scanned hand models aren't loaded (Lite mode).
+function simpleHand(g, m) {
   const h = group(g, 0, -0.075, 0.05); h.rotation.x = 0.3; h.userData.hand = true;
   put(h, rbox(0.052, 0.075, 0.07, 0.018), m.glove, 0.0, 0, 0.01, null, false);
   for (let i = 0; i < 3; i++) put(h, capsule(0.0105, 0.035, 'x'), m.glove, -0.006, 0.018 - i * 0.022, -0.03, null, false);
@@ -512,6 +512,54 @@ function addHand(g, m) {
   put(a, capsule(0.046, 0.32, 'y'), m.sleeve, 0, 0, 0, null, false);
   put(a, cyl(0.05, 0.05, 0.05, 16, 'y'), m.glove, 0, 0.17, 0, null, false);
   put(a, rbox(0.075, 0.12, 0.035, 0.01), m.knuckle, 0, 0.05, -0.04, null, false);
+}
+
+// Where the hands hold each gun, in the gun's own space (metres; -Z is the muzzle). r: centre of the firing fist on the
+// pistol grip. l: where the other palm meets the gun; "fist" closes that hand round an upright foregrip instead.
+const HOLD = {
+  pistol: { r: [0, -0.035, 0.09], l: [-0.008, -0.05, 0.03], dir: [0.45, 0.42, -0.8], up: [1, 0.1, 0.1] },
+  smg: { r: [0, -0.002, 0.036], l: [0, 0.045, -0.18] },
+  rifle: { r: [0, -0.058, 0.095], l: [0, 0.018, -0.24] },
+  shotgun: { r: [0, -0.075, 0.108], l: [0, -0.055, -0.09] },
+  sniper: { r: [0, -0.085, 0.045], l: [0, -0.012, -0.2] },
+  plasma: { r: [0, -0.052, 0.028], l: [0, 0.0, -0.2] },
+  rocket: { r: [0, -0.135, -0.07], l: [0, -0.125, -0.312], fist: true },
+  launcher: { r: [0, -0.08, 0.018], l: [-0.075, -0.085, -0.21], fist: true },
+  rail: { r: [0, -0.06, 0.042], l: [0, -0.02, -0.26] },
+  flame: { r: [0, -0.07, 0.085], l: [0, -0.075, -0.19] },
+  tesla: { r: [0, -0.06, 0.06], l: [0, -0.02, -0.1] },
+  cryo: { r: [0, -0.115, 0.035], l: [0, -0.09, -0.2] },
+  minigun: { r: [0, -0.125, -0.125], l: [-0.085, -0.05, -0.2], dir: [0.4, 0.5, -0.8], up: [0.8, 0.7, 0] },
+};
+let sleeveGeo = null, sleeveMat = null;
+const HAND_K = 0.4; // the hand + forearm model is one unit long
+const _hx = new THREE.Vector3(), _hy = new THREE.Vector3(), _hz = new THREE.Vector3(), _hm = new THREE.Matrix4();
+// Puts a hand model in a holder whose origin is the point that touches the gun. fwd: where the fingers point, up: where
+// the thumb side (fist) or the palm (cradle) faces.
+const smooth01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+function placeHand(g, kind, mirror, at, fwd, up) {
+  const h = new THREE.Group(), inner = new THREE.Group(), mdl = ASSETS.hands[kind].scene.clone(true);
+  inner.add(mdl); inner.scale.set(HAND_K, HAND_K, mirror ? -HAND_K : HAND_K);
+  mdl.position.set(...(kind === 'grip' ? [-0.2, 0.03, 0] : [0.035, 0.02, -0.22])); // contact point -> origin
+  // upper sleeve, so the cut end of the forearm never shows
+  const up2 = new THREE.Mesh(sleeveGeo ||= new THREE.CylinderGeometry(0.115, 0.13, 0.7, 20, 1, true), sleeveMat ||= new THREE.MeshStandardMaterial({ color: 0x6b6853, roughness: 0.95, side: THREE.DoubleSide }));
+  if (kind === 'grip') { up2.rotation.z = Math.PI / 2; up2.position.set(-0.98, 0, 0); } else { up2.rotation.x = -Math.PI / 2; up2.position.set(0.04, -0.09, -0.97); }
+  inner.add(up2);
+  _hz.set(...fwd).normalize(); _hy.set(...up); _hy.addScaledVector(_hz, -_hy.dot(_hz)).normalize();
+  if (kind === 'grip') { _hx.crossVectors(_hz, _hy); _hm.makeBasis(_hz, _hy, _hx); } // model: fingers +X, thumb +Y
+  else { _hy.negate(); _hx.crossVectors(_hz, _hy); _hm.makeBasis(_hy, _hx, _hz); } // model: fingers +Z, thumb +Y, palm -X
+  inner.quaternion.setFromRotationMatrix(_hm);
+  h.add(inner); h.position.set(...at); h.userData.hand = true; h.userData.p0 = h.position.clone(); g.add(h);
+  return h;
+}
+// Both hands on the gun. They are children of the gun, so they follow its sway, recoil and reload dips; the left hand
+// also travels on its own (magazine changes, the pump). Returned in b.p as handR / handL.
+function addHands(id, b, m) {
+  const H = HOLD[id];
+  if (!ASSETS.hands.grip || !ASSETS.hands.cradle || !H || !b.model) { simpleHand(b.g, m); return; }
+  b.p.handR = placeHand(b.g, 'grip', true, H.r, [-0.22, 0.3, -1], [0, 1, 0.3]);
+  if (H.fist) b.p.handL = placeHand(b.g, 'grip', false, H.l, [0.5, 0.4, -1], [0, 1, 0.2]);
+  else b.p.handL = placeHand(b.g, 'cradle', false, H.l, H.dir || [0.48, 0.55, -0.8], H.up || [0.25, 1, 0]);
 }
 
 // ---------------- runtime ----------------
@@ -535,7 +583,7 @@ export function initWeapons(viewScene, viewCam) {
   for (const w of WEAPONS) {
     const b = ASSETS.guns[w.id] && FIT[w.id] ? modelGun(w.id) : BUILD[w.id](m);
     b.g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-    addHand(b.g, m);
+    addHands(w.id, b, m);
     if (b.p.mag) b.p.mag.userData.y0 = b.p.mag.position.y;
     b.hip[2] -= 0.2; b.hip[1] -= 0.01; b.hip[0] += 0.025; b.ads[2] -= 0.05;
     b.g.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.material.envMapIntensity = b.model ? 0.5 : 0.75; });
@@ -701,6 +749,7 @@ function fireRay(w, dir, dmg, opts = {}) {
     pierce--;
     if (pierce <= 0) stopAt = h.t;
   }
+  if (G.enemies.popOnRay(_o, dir, stopAt)) struck = true; // the Mother's spores can be shot down
   const end = _o.clone().addScaledVector(dir, stopAt);
   if (!struck || stopAt === endT) {
     if (hit.hit && stopAt >= endT - 0.01) {
@@ -1055,6 +1104,14 @@ export function updateWeapons(dt, input) {
     if (b.p.mag) b.p.mag.position.y = b.p.mag.userData.y0 - (t < 0.5 ? t * 0.3 : (1 - t) * 0.3);
     if (b.p.drum) b.p.drum.rotation.z += dt * 6;
   } else if (b.p.mag && b.p.mag.userData.y0 !== undefined) b.p.mag.position.y = b.p.mag.userData.y0;
+  // hands: the left one fetches magazines, feeds shells and works the pump; the right one works the bolt
+  if (b.p.handL) {
+    const L = b.p.handL, p0 = L.userData.p0; let e = 0;
+    if (arsenal.reloading > 0) { const t = 1 - arsenal.reloading / arsenal.reloadTotal; e = w.shellReload ? 0.35 + 0.35 * Math.sin(t * Math.PI * 8) : 1; e *= smooth01(t / 0.18) * smooth01((1 - t) / 0.22); }
+    const pump = b.p.pump ? Math.sin(clamp(1 - arsenal.pumpT / 0.55, 0, 1) * Math.PI) * 0.09 * (arsenal.pumpT > 0 ? 1 : 0) : 0;
+    L.position.set(p0.x - e * 0.05, p0.y - e * 0.17, p0.z + e * 0.1 + pump); L.rotation.set(-e * 0.35, 0, e * 0.4);
+  }
+  if (b.p.handR && w.id === 'sniper') { const R = b.p.handR, p0 = R.userData.p0, e = arsenal.pumpT > 0 ? Math.sin(clamp(1 - arsenal.pumpT / 0.9, 0, 1) * Math.PI) : 0; R.position.set(p0.x + e * 0.045, p0.y + e * 0.1, p0.z + e * 0.05); }
   // switch
   if (arsenal.switching > 0) { const e = arsenal.switching / 0.35; y -= e * e * 0.3; rx -= e * 0.8; }
   // melee

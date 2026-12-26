@@ -218,6 +218,38 @@ kbd { font-family: var(--f-mono); color: var(--cyan); background: rgba(41,230,25
 #brThreats { display: flex; flex-wrap: wrap; gap: 6px; }
 #brThreats span { font-family: var(--f-mono); font-size: 12px; border: 1px solid rgba(255,59,59,.45); color: #ffb0b0; padding: 2px 8px; }
 .brw { font-family: var(--f-mono); font-size: 13px; color: var(--amber); }
+/* story scenes */
+#cutscene { position: fixed; inset: 0; z-index: 60; overflow: hidden; background: #000; cursor: pointer; }
+#cutscene[hidden] { display: none; }
+#cutscene.stage { background: none; } #cutscene.stage .csart { opacity: 0; transition: opacity .35s; }
+.csart { position: absolute; inset: -2%; background-size: cover; background-position: center; opacity: 0; transition: opacity 1.1s; will-change: transform, opacity; }
+.csart.on { opacity: 1; } .csart.dim { filter: brightness(.45) saturate(.4); } .csart.dark { filter: brightness(.38); }
+.csart.kb1 { animation: kb1 20s linear both; } .csart.kb2 { animation: kb2 20s linear both; } .csart.kb3 { animation: kb3 20s linear both; }
+@keyframes kb1 { from { transform: scale(1.02); } to { transform: scale(1.2) translate(-1.5%, -1%); } }
+@keyframes kb2 { from { transform: scale(1.2) translate(2%, 1%); } to { transform: scale(1.05) translate(-1.5%, 0); } }
+@keyframes kb3 { from { transform: scale(1.08) translate(-2%, 1.5%); } to { transform: scale(1.18) translate(2%, -1%); } }
+.csbar { position: absolute; left: 0; right: 0; background: #000; } .csbar.top { top: 0; height: 9vh; }
+.csbar.bot { bottom: 0; height: 17vh; display: flex; align-items: center; justify-content: center; padding: 0 clamp(20px, 17vw, 260px); }
+#csCap { margin: 0; text-align: center; text-wrap: balance; font-size: clamp(15px, 1.55vw, 23px); line-height: 1.35; color: #e8f0f6; max-width: 62ch; }
+#csHint { position: absolute; left: 24px; bottom: 16px; font-family: var(--f-mono); font-size: 11px; letter-spacing: .15em; color: var(--dim); max-width: 14vw; line-height: 1.4; }
+#csSkip { position: absolute; right: 24px; top: calc(9vh + 16px); min-height: 44px; padding: 10px 20px; background: rgba(4,8,12,.65); border: 1px solid rgba(143,166,184,.5); color: var(--ink); font-family: var(--f-display); letter-spacing: .25em; font-size: 14px; cursor: pointer; }
+#csSkip:hover, #csSkip:focus-visible { border-color: var(--amber); color: var(--amber); }
+#csCard { position: absolute; left: max(24px, 7vw); top: 50%; width: min(38vw, 520px); transform: translate(-24px, -50%); opacity: 0; border-left: 3px solid var(--amber); padding: 6px 0 6px 20px; }
+#csCard.on { animation: csin .45s .05s ease-out both; }
+@keyframes csin { from { opacity: 0; transform: translate(-24px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
+#csCard small { font-family: var(--f-mono); letter-spacing: .3em; font-size: 13px; color: var(--amber); }
+#csCard b { display: block; font-family: var(--f-display); font-size: clamp(30px, 4.6vw, 68px); line-height: 1; letter-spacing: .05em; margin: 8px 0 10px; }
+#csCard p { margin: 0; font-size: clamp(15px, 1.5vw, 21px); line-height: 1.4; color: #c8d8e4; }
+#csGoal { position: absolute; left: max(24px, 9vw); top: 46%; transform: translateY(-50%); animation: fadein .9s both; }
+#csGoal[hidden], #csEnd[hidden] { display: none; }
+#csGoal h1 { font-family: var(--f-display); font-size: clamp(38px, 7vw, 100px); line-height: .95; letter-spacing: .06em; margin: 10px 0; }
+#csList { list-style: none; margin: 22px 0 0; padding: 0; font-size: clamp(16px, 1.9vw, 26px); line-height: 1.6; } #csList li::before { content: '◇'; color: var(--amber); margin-right: 14px; }
+#csEnd { position: absolute; inset: 9vh 0 17vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; animation: fadein 2s both; }
+#csEnd h1 { font-family: var(--f-display); font-size: clamp(48px, 9vw, 130px); letter-spacing: .2em; margin: 0 0 0 .2em; } #csEnd p { font-family: var(--f-display); letter-spacing: .6em; color: var(--cyan); margin: 4px 0 28px .6em; } #csEnd small { font-size: 15px; line-height: 1.8; color: #c8d8e4; }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+@media (orientation: portrait) { #csCard { top: auto; bottom: 21vh; width: auto; right: 24px; transform: none; } #csCard.on { animation-name: fadein; } .csbar.bot { padding: 0 20px 26px; } #csHint { max-width: none; bottom: 10px; } }
+@media (max-height: 480px) { #csCap { font-size: 14px; } #csHint { font-size: 9px; left: 12px; bottom: 10px; } #csEnd h1 { font-size: 44px; } #csEnd p { margin-bottom: 8px; } #csEnd small { font-size: 12px; line-height: 1.5; } #csList { margin-top: 8px; font-size: 15px; line-height: 1.4; } #csGoal h1 { font-size: 36px; margin: 4px 0; } #csCard b { font-size: 28px; } #csCard p { font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .csart { animation: none !important; } }
 /* mission select */
 #msList { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 18px; }
 .mission { text-align: left; padding: 18px; min-height: 170px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; background: linear-gradient(160deg, color-mix(in srgb, var(--a) 22%, transparent), rgba(8,12,18,.9) 60%); border: 1px solid color-mix(in srgb, var(--a) 55%, transparent); transition: transform .15s; }
@@ -678,6 +710,15 @@ body.touch .score::before { content: 'SCORE'; display: block; font-size: 8px; le
   </div>
 </section>
 
+<section id="cutscene" hidden aria-label="Story scene">
+  <div class="csart" id="csArt0"></div><div class="csart" id="csArt1"></div>
+  <div id="csCard"><small id="csSub"></small><b id="csName"></b><p id="csDesc"></p></div>
+  <div id="csGoal" hidden><div class="brnum" id="csNum"></div><h1 id="csTitle"></h1><div class="brplace" id="csPlace"></div><ul id="csList"></ul></div>
+  <div id="csEnd" hidden><h1>THE END</h1><p>IRONVEIL</p><small>Story, code and design: made with Claude<br>Weapons, creatures and hands: Tripo · Art, voice and sound: ElevenLabs<br>Textures: Poly Haven · Engine: three.js</small></div>
+  <div class="csbar top"></div><div class="csbar bot"><p id="csCap" aria-live="polite"></p></div>
+  <div id="csHint"></div>
+  <button id="csSkip">SKIP <span>▶▶</span></button>
+</section>
 <section id="complete" class="overlay" hidden>
   <div class="cphead"><div class="grade" id="cpGrade">S</div><div><h1 id="cpTitle">MISSION COMPLETE</h1><div class="hint" id="cpSub"></div></div></div>
   <p id="cpStory"></p>

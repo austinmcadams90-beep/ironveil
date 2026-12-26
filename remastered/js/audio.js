@@ -54,6 +54,25 @@ function S(name, o = {}) {
   src.onended = () => { active[name]--; };
   return true;
 }
+// ---------------- narration ----------------
+const voice = {};
+export function preloadVoice(names) {
+  if (!ctx) return;
+  for (const n of names) voice[n] ||= fetch('sfx/vo/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status)).then(ab => ctx.decodeAudioData(ab)).catch(() => null);
+}
+// Starts a voice clip as soon as it has loaded. pending stays true until then (at most 3 s, then the scene carries on without it).
+export function playVoice(name) {
+  const h = { pending: true, src: null, dead: false, stop() { h.dead = true; h.pending = false; if (h.src) { try { h.src.stop(); } catch (e) { } h.src = null; } } };
+  if (!ctx) { h.pending = false; return h; }
+  preloadVoice([name]); setTimeout(() => { if (h.pending) h.stop(); }, 3000);
+  voice[name].then(b => {
+    if (h.dead) return; h.pending = false; if (!b) return;
+    const g = ctx.createGain(); g.gain.value = 1.25; h.src = ctx.createBufferSource(); h.src.buffer = b; h.src.connect(g); g.connect(master); h.src.start();
+  });
+  return h;
+}
+export function duckMusic(on) { if (ctx) musicBus.gain.setTargetAtTime(G.settings.music * (on ? 0.22 : 0.55), ctx.currentTime, 0.4); }
+
 let ambSrc = null, ambGain = null, pendingAmb = null;
 export function playAmbience(name) {
   if (!ctx) return;

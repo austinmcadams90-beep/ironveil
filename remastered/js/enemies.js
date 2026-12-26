@@ -4,6 +4,7 @@ import * as A from './audio.js';
 import * as FX from './fx.js';
 import { W } from './weapons.js';
 import { world } from './world.js';
+import { makeMotherRig } from './motherrig.js';
 import { ASSETS } from './assets.js';
 import { MODELS as NEW_MODELS, HIT as NEW_HIT, STYLE as NEW_STYLE, familyMats, bake } from './enemyModels.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -97,7 +98,7 @@ const TRIPO_SETS = {
     wasp: { model: 'drifter', h: 1.0, static: true, tint: 0x20e0c0 },
     hive: { model: 'drifter', h: 2.0, static: true, tint: 0x20a0ff },
     volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0x40ffd0 },
-    colossus: { model: 'mother', h: 7.0, static: true, heavy: true, animSpeed: 0.55 },
+    colossus: { model: 'mother', h: 7.0, static: true, heavy: true, rig: true },
   },
 };
 // the creature models for the current mission (falls back to Mission 1's set)
@@ -122,7 +123,7 @@ function buildTripo(C, mats, P) {
   const k = h / A0.height;
   m.scale.multiplyScalar(k); m.position.y = -A0.minY * k;
   m.rotation.y = C.rot ?? -Math.PI / 2; // Tripo's rig faces +X; the game's enemies face +Z
-  P.tripoModel = m;
+  P.tripoModel = m; P.baseRot = m.rotation.y;
   g.add(m);
   const bones = {};
   m.traverse((o) => {
@@ -165,7 +166,8 @@ function buildStatic(C, mats, P, procedural) {
   if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * h, 16, 12), mats.eye); P.core.position.set(0, h * 0.25, 0); holder.add(P.core); }
   P.tripoModel = null; P.staticModel = holder; P.staticH = h; P.staticPh = Math.random() * 10;
   let mixer = { update() {}, timeScale: 1 };
-  if (anim) { // a rigged floater (the drifter's tentacles): loop its one clip, a little out of step with the others
+  if (C.rig) P.mother = makeMotherRig(m, holder); // she is posed in code: Tripo's clip creases her front tentacles
+  if (anim && !P.mother) { // a rigged floater (the drifter's tentacles): loop its one clip, a little out of step with the others
     mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(A0.animations[0]);
     a.timeScale = (C.animSpeed || 1) * rand(0.85, 1.15); a.play(); mixer.update(Math.random() * 3);
   }
@@ -175,7 +177,8 @@ function buildStatic(C, mats, P, procedural) {
 function updateStatic(e, dt, spd) {
   const m = e.P.staticModel, h = e.P.staticH, t = G.time + e.P.staticPh, heavy = e.T.boss;
   const fz = e.frozen > 0 ? 0 : 1;
-  e.P.robot.mixer.update(fz ? (e.stun > 0 ? dt * 0.2 : dt) : 0);
+  const at = fz ? (e.stun > 0 ? dt * 0.2 : dt) : 0;
+  e.P.robot.mixer.update(at); if (e.P.mother) e.P.mother.update(at);
   m.position.y = (m.userData.y0 ??= m.position.y) + Math.sin(t * (heavy ? 0.8 : 2.2)) * h * (heavy ? 0.015 : 0.06) * fz;
   const br = 1 + Math.sin(t * (heavy ? 1.1 : 3.1)) * (heavy ? 0.02 : 0.05) * fz;
   m.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
@@ -198,7 +201,7 @@ function tripoStride(e, dt, spd) {
     else { dir = -1; want = clamp(rel - Math.sign(rel) * Math.PI, -0.8, 0.8); }
   }
   e.strideYaw = (e.strideYaw || 0) + (want - (e.strideYaw || 0)) * Math.min(1, dt * 7);
-  m.rotation.y = -Math.PI / 2 + e.strideYaw;
+  m.rotation.y = e.P.baseRot + e.strideYaw;
   for (const n of ['Walking', 'Running']) if (R.actions[n]) R.actions[n].timeScale = Math.abs(R.actions[n].timeScale) * dir;
 }
 function robotPlay(e, name, fade = 0.2) {
@@ -540,11 +543,12 @@ export function spawn(typeId, pos, opts = {}) {
   const mats = {
     body: std(bodyCol.getHex(), RB ? 0.55 : 0.7, RB ? 0.36 : 0.4), dark: std(RB ? RB.grey : skin ? skin.dark : 0x16181c, 0.7, 0.45), black: std(0x0e0f12, 0.4, 0.5), eye: glow(eyeHex, 4),
     blade: new THREE.MeshStandardMaterial({ color: 0xbfc6d0, metalness: 1, roughness: 0.15, emissive: new THREE.Color(eyeHex), emissiveIntensity: 0.6 }),
-    sac: new THREE.MeshStandardMaterial({ color: 0x2a5a10, emissive: new THREE.Color(typeId === 'spitter' && !skin ? T.eye : eyeHex), emissiveIntensity: 1.6, roughness: 0.2, transparent: true, opacity: 0.9 }),
+    sac: new THREE.MeshStandardMaterial({ color: 0x2a5a10, emissive: new THREE.Color(typeId === 'spitter' && !(skin && skin.names.spitter) ? T.eye : eyeHex), emissiveIntensity: 1.6, roughness: 0.2, transparent: true, opacity: 0.9 }),
     field: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.2, 3.5), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     ghost: new THREE.MeshStandardMaterial({ color: T.color, metalness: 0.9, roughness: 0.2, transparent: true, opacity: 0.35, emissive: new THREE.Color(T.eye), emissiveIntensity: 0.3 }),
   };
   if (NEW) Object.assign(mats, familyMats(typeId, mats));
+  if (TR && typeId === 'spitter') { const c = skin && skin.names.spitter ? skin.eye : T.eye; mats.sac.color.set(c).multiplyScalar(0.3); mats.sac.emissive.set(c); } // the gland glows the colour of the acid
   if (TR) { mats.body = ASSETS.enemies[TR.model].material.clone(); mats.body.envMapIntensity = 0.6; if (TR.tint) { mats.body.color.lerp(new THREE.Color(TR.tint), 0.35); } }
   if (elite) { mats.body.color.lerp(new THREE.Color(elite.color), 0.45); mats.body.emissive.set(elite.color).multiplyScalar(0.08); }
   // high-visibility rim light so hostiles pop against the busy arena
@@ -717,6 +721,7 @@ function freezeLook(e, on) {
 }
 
 export function radiusDamage(p, r, dmg, info = {}) {
+  popNear(p, r);
   let n = 0;
   for (const e of list) {
     if (!e.alive || e.spawnT > 0.5) continue;
@@ -734,6 +739,7 @@ export function radiusDamage(p, r, dmg, info = {}) {
 
 export function coneDamage(o, dir, range, cone, dmg, info) {
   const cosA = Math.cos(cone);
+  for (let i = eproj.length - 1; i >= 0; i--) if (eproj[i].pop) { _v.subVectors(eproj[i].pos, o); const d = _v.length(); if (d < range && _v.dot(dir) / d > cosA) popSpore(i); }
   for (const e of list) {
     if (!e.alive || e.spawnT > 0.5) continue;
     _v.subVectors(e.center, o); const dist = _v.length();
@@ -756,7 +762,8 @@ function kill(e, info) {
   const big = T.boss || T.hp > 400;
   A.sfxEnemyDeath(e.center, big);
   if (e.P.robot && !frozen) {
-    robotPlay(e, 'Death', 0.1); corpses.push({ e, t: 2.8, tip: !e.P.robot.actions.Death });
+    robotPlay(e, 'Death', 0.1); corpses.push({ e, t: e.P.mother ? 6 : 2.8, tip: !e.P.robot.actions.Death && !e.P.mother });
+    if (e.P.mother) e.P.mother.set('dead', 1.6);
     if (e.P.gun) e.P.gun.visible = false;
     FX.sparks(e.center, big ? 60 : 24, [4, 2.4, 1], 9, null, 0.06, 0.7);
     FX.blood(e.center, 16, e.type === 'spitter' ? [0.6, 2.2, 0.2] : [0.15, 1.4, 2]);
@@ -793,13 +800,18 @@ function kill(e, info) {
   }
 }
 
-function detonate(p, r, dmg) {
-  FX.explosion(p, r, 0xff6a10); A.sfxExplosion(p, 1);
+function detonate(p, r, dmg, hex = 0xff6a10) {
+  FX.explosion(p, r, hex); A.sfxExplosion(p, 1);
   // damages enemies (chain reactions) and player
   radiusDamage(p, r, dmg * 2.2, { type: 'explosive', point: p });
   const d = G.player.eye.distanceTo(p);
   if (d < r) G.player.hurt(dmg * (1 - d / r * 0.6) * dmgMul(), p);
 }
+
+// Spores can be shot out of the air: called with every bullet's path and every blast.
+function popSpore(i) { const p = eproj[i]; G.scene.remove(p.m); eproj.splice(i, 1); FX.sparks(p.pos, 14, [0.4, 3, 2.4], 6, null, 0.06, 0.45); FX.flash(p.pos, p.hex, 6, 6, 0.12); A.sfxImpact(p.pos, 'flesh'); }
+export function popOnRay(o, dir, maxT) { let n = 0; for (let i = eproj.length - 1; i >= 0; i--) if (eproj[i].pop && raySphere(o, dir, eproj[i].pos, 0.55, maxT) < Infinity) { popSpore(i); n++; } return n; }
+function popNear(at, r) { for (let i = eproj.length - 1; i >= 0; i--) if (eproj[i] && eproj[i].pop && eproj[i].pos.distanceTo(at) < r) popSpore(i); }
 
 function dmgMul() { return [0.35, 0.6, 0.95][G.difficulty]; }
 
@@ -809,12 +821,13 @@ const projMats = {};
 function projMat(hex) { return projMats[hex] ||= new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(4) }); }
 function shoot(e, from, dir, speed, dmg, kind, opts = {}) {
   if (e && e.P && e.P.robot && e.P.robot.tripo) e.punchT = 0.7; // play the firing animation
-  const hex = { bolt: 0xff3020, acid: 0x70ff20, rocket: 0xff7a20, plasma: 0xff40ff, heavy: 0xffc040, snipe: 0xff2020 }[kind];
+  let hex = { bolt: 0xff3020, acid: 0x70ff20, rocket: 0xff7a20, plasma: 0xff40ff, heavy: 0xffc040, snipe: 0xff2020 }[kind];
+  if (opts.hex) hex = opts.hex;
   const m = new THREE.Mesh(projGeo, projMat(hex));
-  const size = { bolt: 0.09, acid: 0.22, rocket: 0.16, plasma: 0.14, heavy: 0.07, snipe: 0.06 }[kind];
+  const size = { bolt: 0.09, acid: 0.22, rocket: 0.16, plasma: 0.14, heavy: 0.07, snipe: 0.06 }[kind] * (opts.size || 1);
   m.scale.set(size, size, kind === 'bolt' || kind === 'heavy' || kind === 'snipe' ? size * 5 : size);
   m.position.copy(from); G.scene.add(m);
-  eproj.push({ m, pos: from.clone(), vel: dir.clone().multiplyScalar(speed), dmg: dmg * dmgMul(), kind, life: opts.life || 4, grav: opts.grav || 0, homing: opts.homing || 0, hex, src: e });
+  eproj.push({ m, pos: from.clone(), vel: dir.clone().multiplyScalar(speed), dmg: dmg * dmgMul(), kind, life: opts.life || 4, grav: opts.grav || 0, homing: opts.homing || 0, hex, src: e, pop: !!opts.pop });
 }
 
 function leadTarget(from, speed, acc = 1) {
@@ -843,14 +856,14 @@ function updateProjectiles(dt) {
     const tpp = Math.min(tp, tp2);
     if (tpp < Infinity && (!hit.hit || tpp < t)) {
       const at = p.pos.clone().addScaledVector(_d, tpp);
-      if (p.kind === 'rocket') detonate(at, 3, p.dmg / dmgMul());
+      if (p.kind === 'rocket') detonate(at, 3, p.dmg / dmgMul(), p.pop ? p.hex : undefined);
       else if (p.kind === 'acid') { P.hurt(p.dmg, p.pos); acidPool(new THREE.Vector3(at.x, 0.03, at.z), 2.2, 3); FX.glowAt(at, [0.6, 2.5, 0.2], 1, 0.3); }
       else { P.hurt(p.dmg, p.src ? p.src.pos : p.pos); if (p.src?.elite?.id === 'vampiric') p.src.hp = Math.min(p.src.maxHp, p.src.hp + p.dmg * 2); }
       G.scene.remove(p.m); eproj.splice(i, 1); continue;
     }
     if (hit.hit || p.life <= 0) {
       const at = hit.hit ? hit.point : p.pos;
-      if (p.kind === 'rocket') detonate(at.clone(), 3, p.dmg / dmgMul());
+      if (p.kind === 'rocket') detonate(at.clone(), 3, p.dmg / dmgMul(), p.pop ? p.hex : undefined);
       else if (p.kind === 'acid') { acidPool(new THREE.Vector3(at.x, Math.max(0.03, at.y + 0.02), at.z), 2.4, 4); FX.sparks(at, 10, [0.6, 2.5, 0.2], 4, hit.normal, 0.06, 0.4); }
       else { FX.sparks(at, 4, FX.color(p.hex).map(c => c * 3), 4, hit.normal, 0.04, 0.25); if (hit.hit) FX.decal(at, hit.normal, 0.12); }
       G.scene.remove(p.m); eproj.splice(i, 1); continue;
@@ -872,7 +885,7 @@ function acidPool(p, r, life) {
 }
 
 function shockwave(p, maxR, dmg, hex = 0xff6020) {
-  const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.15, 6, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.TorusGeometry(1, hex === 0xff6020 ? 0.15 : 0.055, 6, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(hex === 0xff6020 ? 4 : 1.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   m.rotation.x = -Math.PI / 2; m.position.set(p.x, 0.3, p.z); G.scene.add(m);
   waves.push({ m, pos: p.clone().setY(0), r: 0.5, maxR, speed: 15, dmg, hit: false });
 }
@@ -1108,7 +1121,88 @@ const AI = {
       if (e.attackT <= 0) { e.attack = null; shockwave(e.pos, 12, 30); G.addShake(0.6); FX.puff(e.pos.clone().setY(0.3), 12, [0.3, 0.28, 0.25], 1.2, 3, 1.5, 0.6); A.sfxExplosion(e.pos, 0.8); }
     }
   },
+  // The Mother (Mission 4). Every attack has its own wind-up pose, so you can read what is coming:
+  // one arm drawn back = scythe swipe, both arms up = slam (jump), tentacles rising = homing spores, eye burning = brine.
+  mother(e, dt, P, dist) {
+    const M = e.P.mother, hpK = e.hp / e.maxHp, feed = (t) => G.hud.feed(t, 'boss');
+    const reach = 8.5, sp = [1, 1.15, 1.4][e.phase - 1];
+    const go = (name, t) => { e.attack = name; e.attackT = t; e.fired = 0; e.struck = false; e.lastAtk = name; };
+    if ((hpK < 0.6 && e.phase === 1) || (hpK < 0.3 && e.phase === 2)) { // she screams, and calls her children
+      e.phase++; go('roar', 2.2); M.set('roar', 6); A.sfxRoar(e.pos, 1 + e.phase * 0.5); G.addShake(0.8);
+      feed(e.phase === 2 ? 'THE MOTHER SCREAMS — HER CHILDREN ANSWER' : 'SHE IS DYING — SHE KNOWS IT');
+      if (e.phase === 2) addsNear(e, ['ripper', 'volatile', 'trooper'], 4, false); else addsNear(e, ['wasp'], 2, true);
+    }
+    e.P.core.scale.setScalar(0.001); // the Colossus's reactor core has no place on her
+    if (!e.attack) {
+      moveToward(e, P.pos, e.T.speed * sp, dt, [11, 8.5, 6][e.phase - 1]); face(e, P.pos, dt, 1.6);
+      if (e.cd <= 0) {
+        const opts = dist < reach + 1 ? ['swipe', 'swipe', 'slam'] : ['spray', 'spores', 'slam'];
+        if (e.phase >= 2) opts.push(dist < reach + 1 ? 'swipe' : 'spores', 'slam');
+        const next = pick(opts.filter((o) => o !== e.lastAtk || o === 'swipe'));
+        e.cd = rand(1.3, 2.1) / sp;
+        if (next === 'swipe') { e.arm = e.arm ? 0 : 1; e.combo = e.phase; go('swipe', 1.0 / sp); M.set('swipeUp' + e.arm, 6); A.sfxTelegraph(e.pos, 0.6); }
+        else if (next === 'slam') { go('slam', 1.45); M.set('slamUp', 4); A.sfxRoar(e.pos, 1.6); feed('BOTH ARMS RISE — JUMP!'); }
+        else if (next === 'spores') { go('spores', 3.0); M.set('spores', 3.5); A.sfxTelegraph(e.pos, 0.5); feed('SPORES — SHOOT THEM DOWN OR KEEP MOVING'); }
+        else { go('spray', 3.3); M.set('spray', 5); A.sfxTelegraph(e.pos, 0.8); feed('HER EYE BURNS — FIND COVER'); }
+      }
+      return;
+    }
+    e.vel.multiplyScalar(0.9); e.attackT -= dt;
+    const done = (cd = 0) => { e.attack = null; e.cd = Math.max(e.cd, cd); M.set('idle', 2.5); };
+    if (e.attack === 'roar') { if (Math.random() < 0.5) G.addShake(0.05); if (e.attackT <= 0) done(0.6); }
+    else if (e.attack === 'swipe') { // wind-up, strike at 0.38 s to go, then either the other arm or recover
+      if (!e.struck) face(e, P.pos, dt, 2.2);
+      if (!e.struck && e.attackT < 0.38) {
+        e.struck = true; M.set('swipe' + e.arm, 16); A.sfxDash(); A.sfxMelee(false);
+        const tip = M.scythe(e.arm, new THREE.Vector3()); FX.puff(tip, 4, [0.2, 0.35, 0.4], 0.8, 2, 0.8, 0.4);
+        const front = Math.abs(angleDiff(e.yaw, Math.atan2(P.pos.x - e.pos.x, P.pos.z - e.pos.z))) < 1.15;
+        if (dist < reach && front && P.pos.y - e.pos.y < 3.5) {
+          P.hurt(30 * dmgMul(), e.pos); G.addShake(0.5); FX.blood(P.eye, 6, [2, 0.2, 0.1]);
+          const k = 11 / Math.max(0.5, dist); P.vel.x += (P.pos.x - e.pos.x) * k; P.vel.z += (P.pos.z - e.pos.z) * k; P.vel.y = Math.max(P.vel.y, 4);
+        }
+      }
+      if (e.attackT <= 0) {
+        if (--e.combo > 0 && dist < reach + 1.5) { e.arm = e.arm ? 0 : 1; go('swipe', 0.75 / sp); M.set('swipeUp' + e.arm, 9); } else done(0.7);
+      }
+    } else if (e.attack === 'slam') {
+      if (!e.struck) face(e, P.pos, dt, 0.8);
+      if (!e.struck && e.attackT < 0.42) { e.struck = true; M.set('slamDown', 15); }
+      if (e.struck && !e.fired && e.attackT < 0.26) {
+        e.fired = 1; shockwave(e.pos, 40, 32, 0x20ffd0); G.addShake(1); A.sfxExplosion(e.pos, 2);
+        for (const i of [0, 1]) { const t = M.scythe(i, new THREE.Vector3()).setY(0.3); FX.puff(t, 10, [0.25, 0.32, 0.34], 1.6, 4, 1.6, 0.6); FX.sparks(t, 20, [0.4, 2.6, 2.2], 9, null, 0.07, 0.6); }
+        if (e.phase === 3) e.wave2 = 0.5;
+      }
+      if (e.attackT <= -0.35) done(0.5);
+    } else if (e.attack === 'spores') { // tentacles rise, tips glow, then let go one after another
+      face(e, P.pos, dt, 0.8);
+      const n = [5, 7, 9][e.phase - 1], tip = M.tip((Math.random() * 6) | 0, new THREE.Vector3());
+      if (Math.random() < 0.7) FX.glowAt(tip, [0.4, 3, 2.4], 0.35, 0.4, new THREE.Vector3(0, 1, 0));
+      const want = Math.min(n, Math.floor((2.0 - e.attackT) / 1.6 * n) + 1);
+      while (e.attackT < 2.0 && e.fired < want) {
+        const wp = M.tip(e.fired, new THREE.Vector3()), dir = new THREE.Vector3(rand(-0.5, 0.5), 1, rand(-0.5, 0.5)).normalize();
+        shoot(e, wp, dir, 8.5, 16, 'rocket', { homing: 1.5, life: 8, hex: 0x30ffd0, size: 1.7, pop: true }); A.sfxEnemyShot(wp, 'acid'); FX.puff(wp, 3, [0.2, 0.5, 0.45], 0.5, 1, 1, 0.5); e.fired++;
+      }
+      if (e.attackT <= 0) done(0.4);
+    } else if (e.attack === 'spray') { // the eye charges for 0.8 s, then rakes a line of brine bolts across you
+      face(e, P.pos, dt, 1.1);
+      const eye = M.eye(new THREE.Vector3()); eye.x += Math.sin(e.yaw) * 1.1; eye.z += Math.cos(e.yaw) * 1.1;
+      if (e.attackT > 2.5) { FX.glowAt(eye, [0.6, 4, 3.4], 0.5 + (3.3 - e.attackT) * 1.4, 0.12); FX.flash(eye, 0x40ffe0, 10 * (3.4 - e.attackT), 12, 0.06); }
+      else {
+        e.mgT = (e.mgT || 0) - dt;
+        while (e.mgT <= 0 && e.attackT > 0) {
+          e.mgT += 0.075 / sp;
+          const dir = leadTarget(eye, 40, 0.5), w = Math.sin(e.attackT * 5) * 0.09; dir.x += Math.cos(e.yaw) * w + rand(-0.02, 0.02); dir.z -= Math.sin(e.yaw) * w; dir.y += rand(-0.025, 0.025); dir.normalize();
+          shoot(e, eye, dir, 40, 6, 'heavy', { hex: 0x40ffe0, size: 1.5 }); if (e.fired++ % 2 === 0) A.sfxEnemyShot(eye, 'heavy'); FX.flash(eye, 0x40ffe0, 8, 9, 0.05);
+        }
+      }
+      if (e.attackT <= 0) done(0.4);
+    }
+  },
   colossus(e, dt, P, dist) {
+    if (e.P.mother) {
+      if (e.wave2 > 0) { e.wave2 -= dt; if (e.wave2 <= 0) shockwave(e.pos, 40, 28, 0x20ffd0); }
+      AI.mother(e, dt, P, dist); return;
+    }
     const hpK = e.hp / e.maxHp;
     if (hpK < 0.6 && e.phase === 1) { e.phase = 2; G.hud.feed(e.name + ' ENRAGED', 'boss'); A.sfxRoar(e.pos, 2); addsNear(e, ['ripper', 'volatile', 'trooper'], 4, false); }
     if (hpK < 0.3 && e.phase === 2) { e.phase = 3; G.hud.feed('CORE CRITICAL — FINAL PHASE', 'boss'); A.sfxRoar(e.pos, 2.4); addsNear(e, ['wasp'], 2, true); }
@@ -1268,6 +1362,7 @@ export function updateEnemies(dt0) {
   for (let i = corpses.length - 1; i >= 0; i--) {
     const c = corpses[i]; c.t -= dt0;
     c.e.P.robot.mixer.update(dt0); updateAttachments(c.e);
+    if (c.e.P.mother) { c.e.P.mother.update(dt0); if (c.t < 2.5) c.e.group.position.y -= dt0 * 0.9; }
     if (c.tip) { c.e.group.rotation.z = Math.min(1.5, c.e.group.rotation.z + dt0 * 4); c.e.P.robot.mixer.timeScale = 0; }
     if (c.e.T.flying && c.e.group.position.y > 0.4) c.e.group.position.y = Math.max(0.4, c.e.group.position.y - dt0 * 7); // drifters drop out of the air
     else if (c.t < 0.9) c.e.group.position.y -= dt0 * 1.4;
@@ -1303,6 +1398,21 @@ export function updateEnemies(dt0) {
     if (!s.hit && Math.abs(pd - s.r) < 0.9 && P.pos.y < 0.6 + groundAt(P.pos.x, P.pos.z, 0.3, P.pos.y + 0.1)) { s.hit = true; P.hurt(s.dmg * dmgMul(), s.pos); P.vel.y += 6; }
     if (s.r >= s.maxR) { G.scene.remove(s.m); waves.splice(i, 1); }
   }
+}
+
+// One hostile on its own, for the cutscenes: same model and materials as in the mission, standing at the origin facing +Z.
+export function showpiece(type) {
+  const e = spawn(type, new THREE.Vector3(), { silent: true }), TR = tripoFor(type), g = e.group;
+  list.splice(list.indexOf(e), 1); G.scene.remove(g); if (e.P.laser) G.scene.remove(e.P.laser); if (e.P.beam) G.scene.remove(e.P.beam);
+  const h = TR ? TR.h : e.T.h; e.yaw = 0; e.vel.set(0, 0, 0); g.rotation.set(0, 0, 0); g.position.set(0, e.T.flying ? 0.45 : 0, 0);
+  if (e.P.mother && e.P.core) e.P.core.scale.setScalar(0.001);
+  else if (type === 'volatile' && e.P.core) { e.mats.eye.color.multiplyScalar(0.3); e.P.core.scale.setScalar(0.55); } // close up, its core would white out the shot
+  const low = TR && TR.lift ? TR.lift * 0.6 : 0; g.position.y -= low;
+  return {
+    group: g, h: h + (e.T.flying ? 0.9 : 0) + (TR && TR.lift ? TR.lift * 0.8 : 0), name: e.name, boss: !!e.T.boss, mother: e.P.mother || null,
+    update(dt) { if (e.P.robot) updateRobot(e, dt, 0); else if (e.P.torso) e.P.torso.rotation.y = Math.sin(G.time * 0.8) * 0.12; },
+    dispose() { for (const m of Object.values(e.mats)) if (m && m.dispose && !m.userData.shared) m.dispose(); },
+  };
 }
 
 export function prewarmProjectiles(at) {

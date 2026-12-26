@@ -18,6 +18,7 @@ import { drawFullMap } from './map.js';
 import { WEAPONS, W, arsenal, initWeapons, resetArsenal, updateWeapons, equip, cycle, startReload, melee, throwGrenade, unlock, stat, clearProjectiles } from './weapons.js';
 import * as EN from './enemies.js';
 import { hud } from './hud.js';
+import { playScene, updateScene, stage } from './cutscene.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('iv_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('iv_' + k, JSON.stringify(v)); } catch (e) { } } };
@@ -578,7 +579,8 @@ function prewarm(def) {
 }
 // Each mission's creatures and surfaces load behind its briefing (the key art and story show straight away).
 let briefSeq = 0;
-async function showBriefing(i) {
+const sceneOpts = () => ({ env: () => scene.environment, compile: (s, c) => renderer.compile(s, c) });
+async function showBriefing(i, story = false) {
   const def = LEVELS[i], seq = ++briefSeq;
   G.state = 'loading';
   ['title', 'gameover', 'pausem', 'complete', 'upgrade', 'missions'].forEach(id => $(id).hidden = true);
@@ -588,15 +590,21 @@ async function showBriefing(i) {
   $('brName').textContent = def.name; $('brPlace').textContent = def.place; $('brText').textContent = def.brief;
   $('brObj').innerHTML = ''; $('brThreats').innerHTML = ''; $('brWeapons').textContent = '';
   const bb = $('btnBegin'); bb.disabled = true; bb.innerHTML = 'PREPARING 0%';
-  $('briefing').hidden = false;
+  // new mission: play its story scene while everything loads behind it (retries and restarts go straight to the briefing)
+  let loaded, watching = story;
+  if (story) {
+    G.state = 'cutscene'; A.playAmbience(null);
+    playScene('mission' + i, { ...sceneOpts(), ready: new Promise((r) => loaded = r), accent: def.theme.accent }).then(() => {
+      if (seq !== briefSeq) return;
+      watching = false; $('briefing').hidden = false; G.state = bb.disabled ? 'loading' : 'briefing'; A.playAmbience(def.ambience);
+    });
+  } else $('briefing').hidden = false;
   await loadLevelAssets(def, (k) => { if (seq === briefSeq) bb.innerHTML = `PREPARING ${Math.round(k * 100)}%`; });
   if (seq !== briefSeq) return;
   bb.disabled = false; bb.innerHTML = 'BEGIN MISSION <span>▶</span>';
   loadLevel(i);
   checkpoint = snapshot();
-  G.state = 'briefing';
-  ['title', 'gameover', 'pausem', 'complete', 'upgrade', 'missions'].forEach(id => $(id).hidden = true);
-  $('hud').hidden = true;
+  if (!watching) G.state = 'briefing';
   $('brNum').textContent = `MISSION ${i + 1} OF ${LEVELS.length}`;
   $('brName').textContent = def.name; $('brPlace').textContent = def.place; $('brText').textContent = def.brief;
   const o = def.objective;
@@ -605,8 +613,9 @@ async function showBriefing(i) {
   $('brThreats').innerHTML = types.map(t => `<span>${def.skin.names[t] || EN.TYPES[t].name}</span>`).join('');
   const wps = def.rooms.filter(r => r.weapon).map(r => W[r.weapon].name);
   $('brWeapons').textContent = wps.length ? wps.join(' · ') : '—';
-  $('briefing').hidden = false;
-  A.playAmbience(def.ambience); A.setMusicIntensity(0.15);
+  A.setMusicIntensity(0.15);
+  if (!watching) A.playAmbience(def.ambience);
+  if (loaded) loaded();
 }
 function beginMission() {
   $('briefing').hidden = true; $('hud').hidden = false;
@@ -637,7 +646,7 @@ function completeLevel() {
     ['DAMAGE TAKEN', Math.round(taken)], ['AREAS SECURED', `${M.cleared}/${totalAreas}`], [M.def.objective.item + 'S', `${M.objGot}/${M.objNeed}`], ['RATING BONUS', '+' + bonus.toLocaleString()],
     ['MISSION SCORE', Math.floor(s.score - c.score).toLocaleString()], ['TOTAL SCORE', Math.floor(s.score).toLocaleString()],
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
-  $('btnNext').textContent = last ? 'RETURN TO TITLE' : 'CONTINUE ▶';
+  $('btnNext').textContent = last && M.idx !== LEVELS.length - 1 ? 'RETURN TO TITLE' : 'CONTINUE ▶';
   if (last && !G.standalone && !G.cheatsUsed && s.score > store.get('best', 0)) store.set('best', Math.floor(s.score));
   $('complete').hidden = false; $('hud').hidden = true;
 }
@@ -704,7 +713,7 @@ function openUpgrade() {
     A.sfxUI('select');
     $('upgrade').hidden = true;
     removeEventListener('keydown', upKey);
-    showBriefing(M.idx + 1);
+    showBriefing(M.idx + 1, true);
   };
   $('upCards').querySelectorAll('.card').forEach(b => { b.onclick = () => choose(+b.dataset.i); b.onmouseenter = () => A.sfxUI('hover'); });
   const upKey = (e) => { if (['Digit1', 'Digit2', 'Digit3'].includes(e.code) && G.state === 'upgrade') choose(+e.code.slice(5) - 1); };
@@ -794,7 +803,7 @@ function startCampaign(i = 0, standalone = false) {
   // starting later in the campaign: hand over the weapons earlier missions would have given
   for (let j = 0; j < i; j++) LEVELS[j].rooms.forEach(r => { if (r.weapon) unlock(r.weapon); });
   if (i > 0) { P.maxHp += 25 * Math.min(2, i); P.hp = P.maxHp; arsenal.grenades = 3; }
-  showBriefing(i);
+  showBriefing(i, true);
 }
 function pause() {
   if (G.state !== 'playing') return;
@@ -823,6 +832,11 @@ function showGameOver() {
   $('goBest').textContent = 'RETRY RESTARTS THE MISSION WITH THE GEAR YOU HAD WHEN IT BEGAN';
   $('gameover').hidden = false; $('hud').hidden = true;
 }
+// The Mother is dead: the closing scene, then the title.
+function ending() {
+  G.state = 'cutscene'; $('hud').hidden = true; A.playAmbience(null); A.setMusicIntensity(0.1);
+  playScene('ending', sceneOpts()).then(toTitle);
+}
 const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function toTitle() {
   EN.clearAll(); clearProjectiles(); spawnQ = [];
@@ -850,7 +864,7 @@ $('btnMissions').onclick = () => {
   $('missions').hidden = false;
 };
 $('btnBegin').onclick = () => { goFullscreen(); A.sfxUI('select'); beginMission(); };
-$('btnNext').onclick = () => { A.sfxUI('select'); $('complete').hidden = true; if (M.idx === LEVELS.length - 1 || G.standalone) toTitle(); else openUpgrade(); };
+$('btnNext').onclick = () => { A.sfxUI('select'); $('complete').hidden = true; if (M.idx === LEVELS.length - 1) ending(); else if (G.standalone) toTitle(); else openUpgrade(); };
 $('btnDiff').onclick = () => { G.difficulty = (G.difficulty + 1) % 3; store.set('difficulty', G.difficulty); A.initAudio(); A.sfxUI('select'); syncMenu(); };
 $('btnQual').onclick = () => { G.quality = (G.quality + 1) % 3; store.set('quality', G.quality); applyQuality(); A.initAudio(); A.sfxUI('select'); syncMenu(); };
 $('btnManual').onclick = () => { A.initAudio(); A.sfxUI('select'); $('manual').hidden = false; };
@@ -925,18 +939,22 @@ function frame(now) {
     if (G.state === 'briefing') updatePickups(0);
     vmCam.position.copy(camera.position); vmCam.quaternion.copy(camera.quaternion);
     arsenal.models[arsenal.current].g.visible = false;
-  } else if (G.state === 'paused') drawFullMap($('bigMap'));
+  } else if (G.state === 'cutscene') { G.time += dt; updateScene(dt); }
+  else if (G.state === 'paused') drawFullMap($('bigMap'));
   if (G.state !== 'title' && G.state !== 'briefing' && arsenal.models[arsenal.current]) { if (G.state !== 'dead' && !(W[arsenal.current].scope && arsenal.ads > 0.85)) arsenal.models[arsenal.current].g.visible = true; if (G.state === 'dead') arsenal.models[arsenal.current].g.visible = false; }
   updateWorld(dt, camera.position);
   FX.updateFX(G.state === 'paused' || G.state === 'upgrade' || G.state === 'console' ? 0 : dt, camera);
   G.dmgFx = Math.max(0, G.dmgFx - dt * 1.6);
   post.uniforms.uTime.value = G.time;
   post.uniforms.uDamage.value = G.dmgFx;
-  post.uniforms.uLow.value = G.state === 'title' || G.state === 'briefing' ? 0 : clamp(1 - P.hp / (P.maxHp * 0.35), 0, 1);
+  post.uniforms.uLow.value = G.state === 'title' || G.state === 'briefing' || G.state === 'cutscene' ? 0 : clamp(1 - P.hp / (P.maxHp * 0.35), 0, 1);
   post.uniforms.uAb.value = (P.dashT > 0 ? 0.6 : 0) + (W[arsenal.current].id === 'rail' ? arsenal.charge * 0.3 : 0);
   post.uniforms.uSlow.value = damp(post.uniforms.uSlow.value, G.cheats.slowmo && G.state !== 'title' ? 1 : 0, 4, dt);
   post.uniforms.uGod.value = G.cheats.god && G.state !== 'title' ? 1 : 0;
-  vp.enabled = G.state !== 'title' && G.state !== 'briefing';
+  const cine = G.state === 'cutscene';
+  vp.enabled = G.state !== 'title' && G.state !== 'briefing' && !cine;
+  if (cine && !stage.live) return; // a painted shot covers the whole screen
+  rp.scene = cine ? stage.scene : scene; rp.camera = cine ? stage.camera : camera; if (gtao) gtao.enabled = G.quality === 2 && !cine;
   composer.render(dt);
 }
 requestAnimationFrame(frame);

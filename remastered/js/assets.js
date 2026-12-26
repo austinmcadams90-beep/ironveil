@@ -14,12 +14,12 @@ function shrink(t, max) {
 function shrinkAll(max) {
   const seen = new Set(), one = (t) => { if (t && !seen.has(t)) { seen.add(t); shrink(t, max); } };
   for (const s of Object.values(ASSETS.tex)) { one(s.map); one(s.normal); one(s.arm); }
-  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns), ...Object.values(ASSETS.enemies), ...Object.values(ASSETS.props)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
+  for (const m of [...Object.values(ASSETS.models), ...Object.values(ASSETS.guns), ...Object.values(ASSETS.enemies), ...Object.values(ASSETS.props), ...Object.values(ASSETS.hands)]) m.scene.traverse((o) => { if (o.isMesh && o.material) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) one(o.material[k]); });
 }
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
-export const ASSETS = { tex: {}, models: {}, guns: {}, enemies: {}, props: {}, robot: null, hdr: null, failed: [] };
+export const ASSETS = { tex: {}, models: {}, guns: {}, enemies: {}, props: {}, hands: {}, robot: null, hdr: null, failed: [] };
 
 const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', 'rusty_metal_sheet', 'painted_metal_shutter'];
 // Weapons with a scanned-style model (made with Tripo from concept art); the rest use procedural models.
@@ -76,6 +76,12 @@ export async function loadAssets(onProgress = () => { }) {
   }
   for (const id of ENEMY_MODELS) track(loadEnemy(id));
   track(loadProp('powercell'));
+  for (const id of ['grip', 'cradle']) { // gloved hands for the first-person view
+    track(unpack(`assets/hands/${id}.json`).then((buf) => gl.parseAsync(buf, '')).then((g) => {
+      g.scene.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; o.material.userData.shared = true; } });
+      ASSETS.hands[id] = { scene: g.scene };
+    }).catch((err) => { ASSETS.failed.push(id + ' hand'); console.warn('IRONVEIL: hand model failed to load, using the simple glove:', id, err); }));
+  }
   track(unpack('assets/hdri/kloppenheim_02.json').then((buf) => {
     const d = hl.parse(buf);
     const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
