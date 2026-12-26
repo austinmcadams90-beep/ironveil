@@ -517,38 +517,71 @@ function simpleHand(g, m) {
 // Where the hands hold each gun, in the gun's own space (metres; -Z is the muzzle). r: centre of the firing fist on the
 // pistol grip. l: where the other palm meets the gun; "fist" closes that hand round an upright foregrip instead.
 const HOLD = {
-  pistol: { r: [0, -0.035, 0.09], l: [-0.008, -0.05, 0.03], dir: [0.45, 0.42, -0.8], up: [1, 0.1, 0.1] },
+  pistol: { r: [0.002, -0.002, 0.11], l: [-0.036, -0.022, 0.085], dir: [0.25, 0.25, -0.9], palm: [1, 0.05, 0.15], curl: [0.9, 0.9], thumb: [1.0, -0.75] },
   smg: { r: [0, -0.002, 0.036], l: [0, 0.045, -0.18] },
   rifle: { r: [0, -0.058, 0.095], l: [0, 0.018, -0.24] },
   shotgun: { r: [0, -0.075, 0.108], l: [0, -0.055, -0.09] },
   sniper: { r: [0, -0.085, 0.045], l: [0, -0.012, -0.2] },
   plasma: { r: [0, -0.052, 0.028], l: [0, 0.0, -0.2] },
   rocket: { r: [0, -0.135, -0.07], l: [0, -0.125, -0.312], fist: true },
-  launcher: { r: [0, -0.08, 0.018], l: [-0.075, -0.085, -0.21], fist: true },
+  launcher: { r: [-0.072, -0.08, 0.018], l: [-0.075, -0.085, -0.21], fist: true },
   rail: { r: [0, -0.06, 0.042], l: [0, -0.02, -0.26] },
   flame: { r: [0, -0.07, 0.085], l: [0, -0.075, -0.19] },
   tesla: { r: [0, -0.06, 0.06], l: [0, -0.02, -0.1] },
   cryo: { r: [0, -0.115, 0.035], l: [0, -0.09, -0.2] },
-  minigun: { r: [0, -0.125, -0.125], l: [-0.085, -0.05, -0.2], dir: [0.4, 0.5, -0.8], up: [0.8, 0.7, 0] },
+  minigun: { r: [0, -0.125, -0.125], l: [-0.085, -0.05, -0.2], dir: [0.4, 0.5, -0.8], palm: [0.8, 0.6, 0] },
 };
 let sleeveGeo = null, sleeveMat = null;
 const HAND_K = 0.4; // the hand + forearm model is one unit long
-const _hx = new THREE.Vector3(), _hy = new THREE.Vector3(), _hz = new THREE.Vector3(), _hm = new THREE.Matrix4();
-// Puts a hand model in a holder whose origin is the point that touches the gun. fwd: where the fingers point, up: where
-// the thumb side (fist) or the palm (cradle) faces.
 const smooth01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-function placeHand(g, kind, mirror, at, fwd, up) {
-  const h = new THREE.Group(), inner = new THREE.Group(), mdl = ASSETS.hands[kind].scene.clone(true);
-  inner.add(mdl); inner.scale.set(HAND_K, HAND_K, mirror ? -HAND_K : HAND_K);
-  mdl.position.set(...(kind === 'grip' ? [-0.2, 0.03, 0] : [0.035, 0.02, -0.22])); // contact point -> origin
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+// How each hand model is built: f = where the fingers point, n = where the palm faces, t = the index/thumb side, c = the point
+// that touches the gun. thumb: base and direction of the thumb. Both models are left hands; the right hand is a mirror image.
+const HAND = {
+  grip: { f: V3(1, 0, 0), n: V3(0, 0, 1), t: V3(0, 1, 0), c: V3(0.2, -0.03, 0), thumb: [V3(0.13, 0.045, 0.01), V3(0.78, 0.62, 0.05).normalize(), 0.05] },
+  cradle: { f: V3(0, 0, 1), n: V3(-0.42, 0.907, 0), t: V3(0.907, 0.42, 0), c: V3(0.02, 0.055, 0.25), thumb: [V3(0.09, 0.04, 0.09), V3(-0.12, 0.74, 0.66).normalize(), 0.06] },
+};
+const posed = {};
+// Bends the model's fingers and thumb (it has no bones): curl = [knuckle, middle joint] angles toward the palm, thumb = [forward, across the palm].
+function poseHand(kind, curl, thumb) {
+  const key = kind + curl + '|' + thumb; if (posed[key]) return posed[key];
+  const H = HAND[kind], src = ASSETS.hands[kind].scene, out = new THREE.Group(); src.updateMatrixWorld(true);
+  const inv = src.matrixWorld.clone().invert(), p = V3(), q = V3(), nr = V3(), rq = new THREE.Quaternion(), I = new THREE.Quaternion();
+  const [tb, td, tr] = H.thumb, tAx = td.clone().cross(H.f).normalize();
+  const turn = (piv, ax, ang, w) => { if (w <= 0 || !ang) return; rq.setFromAxisAngle(ax, ang * w); p.sub(piv).applyQuaternion(rq).add(piv); nr.applyQuaternion(rq); };
+  const bAx = H.f.clone().cross(H.n).normalize(); // turning about this moves the fingertips toward the palm side
+  src.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld)), P = g.attributes.position, N = g.attributes.normal;
+    for (let i = 0; i < P.count; i++) {
+      p.fromBufferAttribute(P, i); nr.fromBufferAttribute(N, i);
+      q.copy(p).sub(tb); const along = q.dot(td), off = q.addScaledVector(td, -along).length();
+      const wT = smooth01((along + 0.02) / 0.09) * (1 - smooth01((off - tr) / 0.035));
+      if (wT > 0) { turn(tb, H.f, thumb[1], wT); turn(tb, tAx, thumb[0], wT); }
+      else if (kind === 'cradle') {
+        const f = p.dot(H.f), side = p.dot(H.t);
+        const mid = -0.055 - Math.abs(side - 0.05) * 0.1; // height of the finger bones above the palm plane
+        const j = (at) => H.f.clone().multiplyScalar(at).addScaledVector(H.t, side).addScaledVector(H.n, mid);
+        if (f > 0.24) { const j2 = j(0.375), j1 = j(0.285); turn(j2, bAx, curl[1], smooth01((f - 0.35) / 0.05)); turn(j1, bAx, curl[0], smooth01((f - 0.25) / 0.07)); }
+      }
+      P.setXYZ(i, p.x, p.y, p.z); N.setXYZ(i, nr.x, nr.y, nr.z);
+    }
+    out.add(new THREE.Mesh(g, o.material));
+  });
+  return posed[key] = out;
+}
+// Puts a hand in a holder whose origin is the point that touches the gun. fwd: where the fingers point, palm: where the palm faces.
+function placeHand(g, kind, right, at, fwd, palm, curl = [0, 0], thumb = [0, 0]) {
+  const H = HAND[kind], h = new THREE.Group(), inner = new THREE.Group(), flip = new THREE.Group(), mdl = poseHand(kind, curl, thumb).clone(true);
   // upper sleeve, so the cut end of the forearm never shows
   const up2 = new THREE.Mesh(sleeveGeo ||= new THREE.CylinderGeometry(0.115, 0.13, 0.7, 20, 1, true), sleeveMat ||= new THREE.MeshStandardMaterial({ color: 0x6b6853, roughness: 0.95, side: THREE.DoubleSide }));
-  if (kind === 'grip') { up2.rotation.z = Math.PI / 2; up2.position.set(-0.98, 0, 0); } else { up2.rotation.x = -Math.PI / 2; up2.position.set(0.04, -0.09, -0.97); }
-  inner.add(up2);
-  _hz.set(...fwd).normalize(); _hy.set(...up); _hy.addScaledVector(_hz, -_hy.dot(_hz)).normalize();
-  if (kind === 'grip') { _hx.crossVectors(_hz, _hy); _hm.makeBasis(_hz, _hy, _hx); } // model: fingers +X, thumb +Y
-  else { _hy.negate(); _hx.crossVectors(_hz, _hy); _hm.makeBasis(_hy, _hx, _hz); } // model: fingers +Z, thumb +Y, palm -X
-  inner.quaternion.setFromRotationMatrix(_hm);
+  if (kind === 'grip') { up2.rotation.z = -Math.PI / 2; up2.position.set(-0.8, -0.02, 0); } else { up2.quaternion.setFromUnitVectors(V3(0, 1, 0), V3(0.06, 0.15, 1).normalize()); up2.position.set(-0.052, -0.125, -0.8); }
+  mdl.add(up2); mdl.position.copy(H.c).negate(); flip.add(mdl); inner.add(flip);
+  // model axes -> hand axes (x = thumb side, y = palm, z = fingers), then -> the gun's axes. A right hand is the mirror image in x.
+  const toHand = new THREE.Matrix4().makeBasis(H.t, H.n, H.f).transpose();
+  flip.applyMatrix4(right ? toHand.premultiply(new THREE.Matrix4().makeScale(-1, 1, 1)) : toHand);
+  const z = V3(...fwd).normalize(), y = V3(...palm); y.addScaledVector(z, -y.dot(z)).normalize();
+  inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z)); inner.scale.setScalar(HAND_K);
   h.add(inner); h.position.set(...at); h.userData.hand = true; h.userData.p0 = h.position.clone(); g.add(h);
   return h;
 }
@@ -557,9 +590,9 @@ function placeHand(g, kind, mirror, at, fwd, up) {
 function addHands(id, b, m) {
   const H = HOLD[id];
   if (!ASSETS.hands.grip || !ASSETS.hands.cradle || !H || !b.model) { simpleHand(b.g, m); return; }
-  b.p.handR = placeHand(b.g, 'grip', true, H.r, [-0.22, 0.3, -1], [0, 1, 0.3]);
-  if (H.fist) b.p.handL = placeHand(b.g, 'grip', false, H.l, [0.5, 0.4, -1], [0, 1, 0.2]);
-  else b.p.handL = placeHand(b.g, 'cradle', false, H.l, H.dir || [0.48, 0.55, -0.8], H.up || [0.25, 1, 0]);
+  b.p.handR = placeHand(b.g, 'grip', true, H.r, [-0.22, 0.3, -1], [-1, 0, 0.22], undefined, H.rt || [0.55, 0.35]);
+  if (H.fist) b.p.handL = placeHand(b.g, 'grip', false, H.l, [0.5, 0.4, -1], [1, 0, 0.5], undefined, [0.55, 0.35]);
+  else b.p.handL = placeHand(b.g, 'cradle', false, H.l, H.dir || [0.6, 0.35, -0.72], H.palm || [-0.1, 1, 0.2], H.curl || [0.75, 0.6], H.thumb || [0, 0]);
 }
 
 // ---------------- runtime ----------------
