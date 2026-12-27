@@ -74,7 +74,7 @@ function buildStage() {
 }
 function preparePieces(shots, accent) {
   const c = new THREE.Color(accent);
-  ring.material.color.copy(c).multiplyScalar(2.2); bars.userData.m.color.copy(c).multiplyScalar(0.7); rim.color.copy(c).lerp(new THREE.Color(0xffffff), 0.35);
+  ring.material.color.copy(c).multiplyScalar(2.2); bars.userData.m.color.copy(c).multiplyScalar(0.7); rim.color.copy(c).lerp(new THREE.Color(0xffffff), 0.8); // nearly white, so each creature keeps its own colours
   for (const sh of shots) {
     if (sh.foes) sh.items = sh.foes.map(([id, cue, desc]) => { const p = EN.showpiece(id); return { p, cue, name: p.name, sub: p.boss ? 'BOSS' : 'HOSTILE', desc: p.boss && !p.mother ? 'The voice behind all of it. Bring everything you have.' : desc, h: p.h, obj: p.group }; });
     if (sh.guns) sh.items = sh.guns.map(([id, cue]) => {
@@ -92,7 +92,7 @@ function show(it) {
   now = it; it.obj.visible = true; it.t = 0;
   ring.scale.setScalar(it.gun ? 1.1 : Math.max(0.8, it.h * 0.5));
   key.target.position.set(0, it.h * 0.5, 0); rim.target.position.set(0, it.h * 0.5, 0);
-  const k = Math.max(1, it.h / 2.4); key.position.set(-5 * k, 7 * k, 8 * k); rim.position.set(5 * k, 5 * k, -6 * k); key.intensity = (it.gun ? 230 : 150) * k * k; rim.intensity = (it.gun ? 260 : 90) * k * k; // same light on a 1 m hound and a 7 m boss
+  const k = Math.max(1, it.h / 2.4); key.position.set(-5 * k, 7 * k, 8 * k); rim.position.set(5 * k, 5 * k, -6 * k); key.intensity = (it.gun ? 230 : it.p && it.p.boss ? 150 : 210) * k * k; rim.intensity = (it.gun ? 260 : 90) * k * k; // same light on a 1 m hound and a 7 m boss
   const c = $('csCard'); c.classList.remove('on'); void c.offsetWidth;
   $('csSub').textContent = it.sub; $('csName').textContent = it.name; $('csDesc').textContent = it.desc; c.classList.add('on');
 }

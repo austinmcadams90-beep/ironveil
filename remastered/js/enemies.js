@@ -492,17 +492,36 @@ export function initEnemies() {
   }
 }
 
-// Fresnel rim (emissive edge glow) injected into the standard material.
-function addRim(mat, color, k, edgeOnly = false) {
-  mat.userData.rim = { value: color.clone().multiplyScalar(k) };
-  // edgeOnly: detailed models use the surface's own normal (not the bumpy normal map) and no base glow, so only the silhouette lights up
-  const nrm = edgeOnly ? 'nonPerturbedNormal' : 'normal', f = edgeOnly ? 'pow(rimF, 4.0)' : 'pow(rimF, 2.2) * 0.9 + 0.06';
+// Keeping hostiles readable without painting a glow over them. Every enemy material carries its own soft, neutral light:
+//  - a key light from over the player's shoulder, multiplied by the surface's own texture, with dark textures lifted a little
+//  - a thin pale edge on upward-facing outlines that grows with distance, where detail is too small to help
+//  - less haze than the scenery behind, so they do not sink into the fog
+// uTint is only used by elites, whose colour tells the player which kind they are.
+export const LIFT = { fill: { value: 1 }, edge: { value: 1 }, haze: { value: 0.3 } };
+function addLift(mat, tint, gain = 1) {
+  const uTint = { value: tint ? tint.clone() : new THREE.Color(0, 0, 0) }, uGain = mat.userData.lift = { value: gain }; // uGain: how much of it this one gets
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = mat.userData.rim;
-    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n float rimF = 1.0 - clamp(abs(dot(normalize(' + nrm + '), normalize(vViewPosition))), 0.0, 1.0);\n totalEmissiveRadiance += uRim * (' + f + ');');
+    Object.assign(sh.uniforms, { uTint, uGain, uFill: LIFT.fill, uEdge: LIFT.edge, uHaze: LIFT.haze });
+    sh.fragmentShader = 'uniform vec3 uTint; uniform float uGain, uFill, uEdge, uHaze;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    {
+      vec3 vd = normalize(vViewPosition); float farK = smoothstep(7.0, 28.0, length(vViewPosition));
+      float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      vec3 own = diffuseColor.rgb * clamp(sqrt(0.16 / max(lum, 0.004)), 0.75, 2.6);
+      float key = dot(normal, normalize(vec3(-0.5, 0.62, 0.6))) * 0.5 + 0.5; key *= key;
+      totalEmissiveRadiance += own * key * uFill * uGain * (0.42 + 0.6 * farK);
+      float rimF = 1.0 - clamp(abs(dot(normalize(nonPerturbedNormal), vd)), 0.0, 1.0), up = smoothstep(-0.25, 0.7, nonPerturbedNormal.y);
+      totalEmissiveRadiance += (mix(own, vec3(0.75, 0.82, 0.9), 0.3) * up * uEdge * uGain * (0.25 + 0.75 * farK) + uTint) * pow(rimF, 3.5);
+    }`).replace('#include <fog_fragment>', `
+    #ifdef USE_FOG
+      #ifdef FOG_EXP2
+        float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+      #else
+        float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+      #endif
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor * uHaze);
+    #endif`);
   };
-  mat.customProgramCacheKey = () => edgeOnly ? 'iv-rim-edge' : 'iv-rim';
+  mat.customProgramCacheKey = () => 'iv-lift';
 }
 
 function flyMax() { return G.level ? G.level.wallH - 1.1 : 8; }
@@ -543,17 +562,16 @@ export function spawn(typeId, pos, opts = {}) {
   const mats = {
     body: std(bodyCol.getHex(), RB ? 0.55 : 0.7, RB ? 0.36 : 0.4), dark: std(RB ? RB.grey : skin ? skin.dark : 0x16181c, 0.7, 0.45), black: std(0x0e0f12, 0.4, 0.5), eye: glow(eyeHex, 4),
     blade: new THREE.MeshStandardMaterial({ color: 0xbfc6d0, metalness: 1, roughness: 0.15, emissive: new THREE.Color(eyeHex), emissiveIntensity: 0.6 }),
-    sac: new THREE.MeshStandardMaterial({ color: 0x2a5a10, emissive: new THREE.Color(typeId === 'spitter' && !(skin && skin.names.spitter) ? T.eye : eyeHex), emissiveIntensity: 1.6, roughness: 0.2, transparent: true, opacity: 0.9 }),
+    sac: new THREE.MeshStandardMaterial({ color: 0x2a5a10, emissive: new THREE.Color(typeId === 'spitter' && !(skin && skin.names.spitter) ? T.eye : eyeHex), emissiveIntensity: 0.8, roughness: 0.2, transparent: true, opacity: 0.9 }),
     field: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.2, 3.5), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     ghost: new THREE.MeshStandardMaterial({ color: T.color, metalness: 0.9, roughness: 0.2, transparent: true, opacity: 0.35, emissive: new THREE.Color(T.eye), emissiveIntensity: 0.3 }),
   };
   if (NEW) Object.assign(mats, familyMats(typeId, mats));
   if (TR && typeId === 'spitter') { const c = skin && skin.names.spitter ? skin.eye : T.eye; mats.sac.color.set(c).multiplyScalar(0.3); mats.sac.emissive.set(c); } // the gland glows the colour of the acid
   if (TR) { mats.body = ASSETS.enemies[TR.model].material.clone(); mats.body.envMapIntensity = 0.6; if (TR.tint) { mats.body.color.lerp(new THREE.Color(TR.tint), 0.35); } }
-  if (elite) { mats.body.color.lerp(new THREE.Color(elite.color), 0.45); mats.body.emissive.set(elite.color).multiplyScalar(0.08); }
-  // high-visibility rim light so hostiles pop against the busy arena
-  const rimCol = new THREE.Color(elite ? elite.color : T.boss ? 0xff2020 : skin ? skin.rim : 0xff4a20).multiplyScalar(T.boss ? 2.2 : 2.6);
-  addRim(mats.body, rimCol, TR ? 0.2 : RB ? 0.28 : NEW ? 0.4 : 1.0, !!TR); addRim(mats.dark, rimCol, RB ? 0.22 : NEW ? 0.3 : 0.8); addRim(mats.black, rimCol, 0.35); addRim(mats.ghost, rimCol, 1.0); addRim(mats.blade, rimCol, 0.6);
+  if (elite) { mats.body.color.lerp(new THREE.Color(elite.color), TR ? 0.1 : 0.45); }
+  const tint = elite ? new THREE.Color(elite.color).multiplyScalar(0.22) : null;
+  for (const m of [mats.body, mats.dark, mats.black, mats.ghost, mats.blade]) addLift(m, tint, T.boss ? 0.4 : 1); // bosses are huge and close to their own lights: a full share would grey them out
   const P = {};
   const proc = () => NEW ? NEW(mats, P) : MODELS[typeId](mats, P);
   const group = TR ? (TR.static ? buildStatic(TR, mats, P, proc) : buildTripo(TR, mats, P)) : NEW ? NEW(mats, P) : RB ? buildRobot(typeId, mats, P) : MODELS[typeId](mats, P);
@@ -1016,7 +1034,7 @@ const AI = {
     if (!e.los || dist > prefer + 6) moveToward(e, playerTarget(e), e.T.speed, dt);
     else moveToward(e, P.pos, e.T.speed * 0.6, dt, prefer - 3);
     face(e, P.pos, dt);
-    if (e.P.sac) e.P.sac.scale.setScalar(1 + Math.sin(G.time * 4) * 0.08 + (e.cd < 0.5 ? (0.5 - e.cd) * 0.6 : 0));
+    if (e.P.sac) { const near = e.cd < 0.5 ? (0.5 - e.cd) * 2 : 0; e.P.sac.scale.setScalar(0.62 + Math.sin(G.time * 4) * 0.05 + near * 0.6); e.mats.sac.emissiveIntensity = 0.8 + near * 1.6; } // small and dim at rest, swelling as a warning just before it spits
     if (e.cd <= 0 && dist < 32 && e.los) {
       e.cd = rand(2.6, 3.6);
       const m = muzzle(e); const tgt = P.pos.clone().addScaledVector(P.vel, 0.6);
@@ -1338,7 +1356,7 @@ export function updateEnemies(dt0) {
     if (e.P.head && e.los) { e.P.head.rotation.x = clamp(-Math.atan2(P.eye.y - (e.pos.y + T.h), dist) , -0.5, 0.5); }
     if (e.P.blades) e.P.blades.forEach((b, k) => b.rotation.x = 0.3 + Math.sin(G.time * 10 + k * 3) * (e.state === 'leap' ? 0.8 : 0.2));
     // flash
-    if (e.flash > 0) { e.flash -= dt0; e.mats.body.emissive.setRGB(e.flash > 0 ? 1.5 : 0, e.flash > 0 ? 1.5 : 0, e.flash > 0 ? 1.5 : 0); if (e.flash <= 0 && e.elite) e.mats.body.emissive.set(e.elite.color).multiplyScalar(0.08); }
+    if (e.flash > 0) { e.flash -= dt0; e.mats.body.emissive.setRGB(e.flash > 0 ? 1.5 : 0, e.flash > 0 ? 1.5 : 0, e.flash > 0 ? 1.5 : 0); }
     if (e.elite && Math.random() < dt * 6) FX.glowAt(e.center.clone().add(new THREE.Vector3(rand(-0.4, 0.4), rand(-0.6, 0.6), rand(-0.4, 0.4))), FX.color(e.elite.color).map(c => c * 2.5), 0.12, 0.6, new THREE.Vector3(0, 1.5, 0));
     updateSpheres(e);
 
@@ -1406,7 +1424,9 @@ export function showpiece(type) {
   list.splice(list.indexOf(e), 1); G.scene.remove(g); if (e.P.laser) G.scene.remove(e.P.laser); if (e.P.beam) G.scene.remove(e.P.beam);
   const h = TR ? TR.h : e.T.h; e.yaw = 0; e.vel.set(0, 0, 0); g.rotation.set(0, 0, 0); g.position.set(0, e.T.flying ? 0.45 : 0, 0);
   if (e.P.mother && e.P.core) e.P.core.scale.setScalar(0.001);
-  else if (type === 'volatile' && e.P.core) { e.mats.eye.color.multiplyScalar(0.3); e.P.core.scale.setScalar(0.55); } // close up, its core would white out the shot
+  else if (type === 'volatile' && e.P.core) { e.mats.eye.color.multiplyScalar(0.22); e.P.core.scale.setScalar(0.35); } // close up, its core would white out the shot
+  if (e.P.sac) { e.P.sac.scale.setScalar(0.4); e.mats.sac.emissiveIntensity = 0.5; }
+  for (const m of Object.values(e.mats)) if (m && m.userData && m.userData.lift) m.userData.lift.value = e.T.boss ? 0.12 : 0.4; // the stage has its own lamps
   const low = TR && TR.lift ? TR.lift * 0.6 : 0; g.position.y -= low;
   return {
     group: g, h: h + (e.T.flying ? 0.9 : 0) + (TR && TR.lift ? TR.lift * 0.8 : 0), name: e.name, boss: !!e.T.boss, mother: e.P.mother || null,
