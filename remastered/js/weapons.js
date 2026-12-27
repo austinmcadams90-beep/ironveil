@@ -164,6 +164,22 @@ export function boltPose(b, left) { // reach for the knob, lift, pull, push, low
   const out = Math.sin(clamp(reach, 0, 1) * Math.PI) * 0.05; // swing wide of the stock on the way
   R.position.set(lerp(p0.x, kx, reach) + out, lerp(p0.y, ky, reach), lerp(p0.z, kz, reach)); R.rotation.set(0, reach * 0.35, -reach * 0.35);
 }
+// Shell by shell reload. t runs 0..1 for each shell: the hand drops to the belt for a round, brings it to the loading port and pushes it in.
+// hold (0..1) blends in from the normal grip and stays up between shells, so the gun is not bounced for every round.
+const PORT = [-0.06, -0.012, 0.125], BELT = [-0.13, -0.3, 0.16];
+export function shellPose(b, hold, t) {
+  const L = b.p.handL; if (!L || !L.userData.p0) return;
+  const p0 = L.userData.p0, away = smooth01(t / 0.42) - smooth01((t - 0.42) / 0.42), push = smooth01((t - 0.84) / 0.16) * (1 - smooth01(t / 0.1)) + (1 - smooth01(t / 0.12));
+  const at = (i) => lerp(PORT[i], BELT[i], away);
+  L.position.set(lerp(p0.x, at(0), hold) + push * hold * 0.012, lerp(p0.y, at(1), hold), lerp(p0.z, at(2), hold) - push * hold * 0.022);
+  L.rotation.set(hold * 0.35, hold * -0.25, hold * -0.75);
+  if (!L.userData.shell) { // the round in the fingers
+    const S = L.userData.shell = new THREE.Group(), hull = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.05, 18), new THREE.MeshStandardMaterial({ color: 0xb01c14, roughness: 0.45 }));
+    const brass = new THREE.Mesh(new THREE.CylinderGeometry(0.0112, 0.0118, 0.016, 18), new THREE.MeshStandardMaterial({ color: 0xd8a848, metalness: 0.95, roughness: 0.28 })); brass.position.y = -0.03;
+    S.add(hull, brass); S.position.set(-0.043, 0.044, -0.04); S.rotation.set(-Math.PI / 2, 0, 0); L.add(S);
+  }
+  L.userData.shell.visible = hold > 0.3 && t > 0.4 && t < 0.97;
+}
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
 function cutPart(g, root, lo, hi) {
   const part = new THREE.Group(), taken = [];
@@ -630,6 +646,7 @@ export const arsenal = {
   melee: 0, grenades: 2, grenadeCd: 0, flameTick: 0, pumpT: 0,
 };
 
+let shellHold = 0, shellFed = false; // shotgun reload: how far the gun is raised, and whether a round has just gone in
 let vmScene, vmRoot, vmCam, muzzleFlash, muzzleLight, laserDot;
 const projectiles = [];
 const hit = makeHit();
@@ -725,8 +742,8 @@ function finishReload() {
   if (w.shellReload) {
     s.mag++; if (s.reserve !== Infinity) s.reserve--;
     A.sfxReload(1, w.shellReload);
-    if (s.mag < stat(w, 'mag') && s.reserve > 0 && !arsenal.triggerPressed) { arsenal.reloadTotal = arsenal.reloading = stat(w, 'reload'); return; }
-    arsenal.pumpT = PUMP_T; A.sfxPump();
+    if (s.mag < stat(w, 'mag') && s.reserve > 0 && !arsenal.triggerPressed) { arsenal.reloadTotal = arsenal.reloading = stat(w, 'reload'); shellFed = true; return; }
+    arsenal.pumpT = PUMP_T + 0.16; setTimeout(() => A.sfxPump(), 160); // the hand gets back to the pump first
   } else {
     const need = stat(w, 'mag') - s.mag, take = Math.min(need, s.reserve);
     s.mag += take; if (s.reserve !== Infinity) s.reserve -= take;
@@ -1158,7 +1175,13 @@ export function updateWeapons(dt, input) {
   if (P.sliding) { rz += 0.25; y -= 0.02; }
   y -= Math.min(0.06, Math.max(-0.04, P.vel.y * -0.004));
   // reload animation
-  if (arsenal.reloading > 0) {
+  const shells = !!w.shellReload && !!b.p.handL;
+  shellHold = damp(shellHold, shells && arsenal.reloading > 0 ? 1 : 0, arsenal.reloading > 0 ? 13 : 20, dt);
+  if (shells) {
+    const h = shellHold, t = arsenal.reloading > 0 ? 1 - arsenal.reloading / arsenal.reloadTotal : 1, nudge = arsenal.reloading > 0 && shellFed ? Math.max(0, 1 - t / 0.25) : 0;
+    x -= h * 0.05; y += h * 0.015; rx += h * 0.16 + nudge * h * 0.025; ry -= h * 0.3; rz -= h * 0.32; z -= nudge * h * 0.006;
+    if (arsenal.reloading <= 0) shellFed = false;
+  } else if (arsenal.reloading > 0) {
     const t = 1 - arsenal.reloading / arsenal.reloadTotal, e = Math.sin(t * Math.PI);
     y -= e * 0.09; rx -= e * 0.5; rz += e * 0.35;
     if (b.p.mag) b.p.mag.position.y = b.p.mag.userData.y0 - (t < 0.5 ? t * 0.3 : (1 - t) * 0.3);
@@ -1167,9 +1190,10 @@ export function updateWeapons(dt, input) {
   // hands: the left one fetches magazines, feeds shells and works the pump; the right one works the bolt
   if (b.p.handL) {
     const L = b.p.handL, p0 = L.userData.p0; let e = 0;
-    if (arsenal.reloading > 0) { const t = 1 - arsenal.reloading / arsenal.reloadTotal; e = w.shellReload ? 0.35 + 0.35 * Math.sin(t * Math.PI * 8) : 1; e *= smooth01(t / 0.18) * smooth01((1 - t) / 0.22); }
+    if (arsenal.reloading > 0) { const t = 1 - arsenal.reloading / arsenal.reloadTotal; e = shells ? 0 : 1; e *= smooth01(t / 0.18) * smooth01((1 - t) / 0.22); }
     const pump = b.p.pump ? pumpPose(b, arsenal.pumpT) : 0;
     L.position.set(p0.x - e * 0.05, p0.y - e * 0.17, p0.z + e * 0.1 + pump); L.rotation.set(-e * 0.35, 0, e * 0.4);
+    if (shells) { if (shellHold > 0.004) { shellPose(b, shellHold, arsenal.reloading > 0 ? 1 - arsenal.reloading / arsenal.reloadTotal : 1); L.position.z += pump; } else if (L.userData.shell) L.userData.shell.visible = false; }
   }
   if (b.p.boltH) { boltPose(b, arsenal.pumpT); if (arsenal.pumpT > 0) rz += Math.sin((1 - arsenal.pumpT / BOLT_T) * Math.PI) * 0.08; }
   // switch
