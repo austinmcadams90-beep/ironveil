@@ -1,7 +1,7 @@
 // Armory: pause-screen 3D viewer for the weapons the player owns.
 // Uses its own small renderer while open and releases it on close, so the game's graphics memory is untouched.
 import * as THREE from 'three';
-import { WEAPONS, arsenal, buildViewModel, stat } from './weapons.js';
+import { WEAPONS, arsenal, buildViewModel, stat, pumpPose, boltPose } from './weapons.js';
 import { ASSETS } from './assets.js';
 import * as A from './audio.js';
 
@@ -93,7 +93,8 @@ function updateFire(dt) {
   B.g.position.z = kickZ; B.g.rotation.x = kickR;
   if (B.p.barrels) B.p.barrels.rotation.z += dt * spinUp * 50;
   if (B.p.slide) B.p.slide.position.z = (B.p.slide.userData.z0 ?? -0.06) + Math.max(0, cd) * 0.4 * (w.auto ? 0 : 1) + Math.max(0, Math.min(cd, 0.06));
-  if (B.p.pump) B.p.pump.position.z = (B.p.pump.userData.z0 ?? -0.36) + (pumpT > 0 ? Math.sin((1 - pumpT / 0.55) * Math.PI) * 0.09 : 0);
+  if (B.p.pump) pumpPose(B, pumpT);
+  if (B.p.boltH) boltPose(B, pumpT);
   if (B.p.bolt) B.p.bolt.position.z = 0.04 + (pumpT > 0 ? Math.sin((1 - pumpT / 0.9) * Math.PI) * 0.08 : 0);
   if (B.p.drum && cd > 0 && w.proj === 'grenade') B.p.drum.rotation.z += dt * 6;
   if (B.p.coils) B.p.coils.forEach((c, i) => { c.material.color.setRGB(0.3 + heat * 4, 3 - heat * 2.5, 0.9 - heat * 0.8); c.scale.setScalar(1 + Math.sin(performance.now() / 100 + i) * 0.05 * (1 + heat * 3)); });

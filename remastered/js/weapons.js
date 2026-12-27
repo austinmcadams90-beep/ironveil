@@ -137,7 +137,8 @@ const PARTS = {
   pistol: { cut: { slide: [[0.0, 0.95], [0.72, 1.0]] } },
   smg: { cut: { mag: [[0.42, 0.54], [0.0, 0.5]] } },
   rifle: { cut: { mag: [[0.46, 0.61], [0.0, 0.48]] } },
-  shotgun: { cut: { pump: [[0.27, 0.59], [0.3, 0.53]] } },
+  shotgun: { cut: { pump: [[0.27, 0.59], [0.18, 0.53]] }, rod: true },
+  sniper: { bolt: true },
   launcher: { cut: { drum: [[0.17, 0.63], [0.3, 1.0]] } },
   minigun: { cut: { barrels: [[0.0, 0.37], [0.46, 0.95]] } },
   tesla: { coils: { u: [0.09, 0.39], v: [0.55, 0.86], n: 5 } },
@@ -145,6 +146,24 @@ const PARTS = {
   rail: { core: { u: 0.6, v: 0.45, r: 0.022 }, rings: { u: [0.05, 0.3], v: 0.45, r: 0.03, n: 4 } },
   flame: { pilot: true },
 };
+// Working the action. Both are driven by the time since the shot, 0..1.
+const PUMP_T = 0.55, BOLT_T = 0.9;
+const BOLT = { at: [0, 0.045, 0.058], rest: -0.55, lift: 1.05, pull: 0.065 };
+export function pumpPose(b, left) { // left = seconds of the stroke still to go; returns how far back the pump is
+  const d = left > 0 ? Math.sin(clamp(1 - left / PUMP_T, 0, 1) * Math.PI) * 0.06 : 0;
+  if (b.p.pump) b.p.pump.position.z = (b.p.pump.userData.z0 ?? -0.36) + d;
+  return d;
+}
+export function boltPose(b, left) { // reach for the knob, lift, pull, push, lower, back to the grip
+  const B = b.p.boltH; if (!B) return;
+  const u = left > 0 ? clamp(1 - left / BOLT_T, 0, 1) : 0, s = (a, c) => smooth01((u - a) / (c - a));
+  const reach = s(0.02, 0.22) - s(0.76, 0.98), lift = s(0.22, 0.32) - s(0.66, 0.76), pull = s(0.32, 0.48) - s(0.5, 0.66);
+  B.rotation.z = BOLT.rest + lift * BOLT.lift; B.position.z = BOLT.at[2] + pull * BOLT.pull;
+  const R = b.p.handR; if (!R || !R.userData.p0) return;
+  const p0 = R.userData.p0, kx = BOLT.at[0] + Math.cos(B.rotation.z) * 0.056 + 0.022, ky = BOLT.at[1] + Math.sin(B.rotation.z) * 0.056 - 0.03, kz = B.position.z + 0.012;
+  const out = Math.sin(clamp(reach, 0, 1) * Math.PI) * 0.05; // swing wide of the stock on the way
+  R.position.set(lerp(p0.x, kx, reach) + out, lerp(p0.y, ky, reach), lerp(p0.z, kz, reach)); R.rotation.set(0, reach * 0.35, -reach * 0.35);
+}
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3(), _pc = new THREE.Vector3();
 function cutPart(g, root, lo, hi) {
   const part = new THREE.Group(), taken = [];
@@ -179,6 +198,14 @@ function addParts(id, g, pivot, p) {
     p[name] = cutPart(g, pivot, new THREE.Vector3(0, Y(v0), Z(u0)), new THREE.Vector3(0, Y(v1), Z(u1)));
   if (p.slide) p.slide.userData.z0 = p.slide.position.z;
   if (p.pump) p.pump.userData.z0 = p.pump.position.z;
+  if (P.rod) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.2, 12), new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.9, roughness: 0.35 })); r.rotation.x = Math.PI / 2; r.position.set(cx, -0.004, -0.2); g.add(r); } // the rod the pump slides on
+  if (P.bolt) { // bolt with a handle, turned and pulled by the right hand
+    const m = new THREE.MeshStandardMaterial({ color: 0x8b9097, metalness: 0.95, roughness: 0.28 }), dk = new THREE.MeshStandardMaterial({ color: 0x17191c, metalness: 0.5, roughness: 0.5 }), B = p.boltH = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.1, 16), m); shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.03;
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0055, 0.05, 12), m); arm.rotation.z = Math.PI / 2; arm.position.x = 0.028;
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 18, 14), dk); knob.position.x = 0.056;
+    B.add(shaft, arm, knob); B.position.set(...BOLT.at); B.rotation.z = BOLT.rest; g.add(B);
+  }
   if (P.coils) { // glowing windings between the copper coils; they flare as the projector heats up
     const c = P.coils, r = (c.v[1] - c.v[0]) * H / 2;
     p.coils = [];
@@ -699,7 +726,7 @@ function finishReload() {
     s.mag++; if (s.reserve !== Infinity) s.reserve--;
     A.sfxReload(1, w.shellReload);
     if (s.mag < stat(w, 'mag') && s.reserve > 0 && !arsenal.triggerPressed) { arsenal.reloadTotal = arsenal.reloading = stat(w, 'reload'); return; }
-    arsenal.pumpT = 0.4; A.sfxPump();
+    arsenal.pumpT = PUMP_T; A.sfxPump();
   } else {
     const need = stat(w, 'mag') - s.mag, take = Math.min(need, s.reserve);
     s.mag += take; if (s.reserve !== Infinity) s.reserve -= take;
@@ -1092,7 +1119,7 @@ export function updateWeapons(dt, input) {
   arsenal.triggerHeld = input.fire; arsenal.triggerPressed = input.firePressed; arsenal.adsHeld = input.ads;
   if (arsenal.reloading > 0) {
     arsenal.reloading -= dt;
-    if (w.shellReload && arsenal.triggerPressed && s.mag > 0) { arsenal.reloading = 0; arsenal.pumpT = 0.3; }
+    if (w.shellReload && arsenal.triggerPressed && s.mag > 0) { arsenal.reloading = 0; arsenal.pumpT = PUMP_T; }
     else if (arsenal.reloading <= 0) finishReload();
   }
   if (s.mag <= 0 && arsenal.reloading <= 0 && !G.cheats.ammo && s.reserve > 0 && arsenal.cooldown <= 0 && w.kind !== 'cone') startReload();
@@ -1141,16 +1168,16 @@ export function updateWeapons(dt, input) {
   if (b.p.handL) {
     const L = b.p.handL, p0 = L.userData.p0; let e = 0;
     if (arsenal.reloading > 0) { const t = 1 - arsenal.reloading / arsenal.reloadTotal; e = w.shellReload ? 0.35 + 0.35 * Math.sin(t * Math.PI * 8) : 1; e *= smooth01(t / 0.18) * smooth01((1 - t) / 0.22); }
-    const pump = b.p.pump ? Math.sin(clamp(1 - arsenal.pumpT / 0.55, 0, 1) * Math.PI) * 0.09 * (arsenal.pumpT > 0 ? 1 : 0) : 0;
+    const pump = b.p.pump ? pumpPose(b, arsenal.pumpT) : 0;
     L.position.set(p0.x - e * 0.05, p0.y - e * 0.17, p0.z + e * 0.1 + pump); L.rotation.set(-e * 0.35, 0, e * 0.4);
   }
-  if (b.p.handR && w.id === 'sniper') { const R = b.p.handR, p0 = R.userData.p0, e = arsenal.pumpT > 0 ? Math.sin(clamp(1 - arsenal.pumpT / 0.9, 0, 1) * Math.PI) : 0; R.position.set(p0.x + e * 0.045, p0.y + e * 0.1, p0.z + e * 0.05); }
+  if (b.p.boltH) { boltPose(b, arsenal.pumpT); if (arsenal.pumpT > 0) rz += Math.sin((1 - arsenal.pumpT / BOLT_T) * Math.PI) * 0.08; }
   // switch
   if (arsenal.switching > 0) { const e = arsenal.switching / 0.35; y -= e * e * 0.3; rx -= e * 0.8; }
   // melee
   if (arsenal.melee > 0) { const t = 1 - arsenal.melee / 0.45, e = Math.sin(t * Math.PI); x -= e * 0.18; z -= e * 0.18; ry += e * 0.9; rz -= e * 0.4; }
   // pump/bolt
-  if (b.p.pump) b.p.pump.position.z = (b.p.pump.userData.z0 ?? -0.36) + Math.sin(clamp(1 - arsenal.pumpT / 0.55, 0, 1) * Math.PI) * 0.09 * (arsenal.pumpT > 0 ? 1 : 0);
+  if (b.p.pump) pumpPose(b, arsenal.pumpT);
   if (b.p.bolt) { const e = arsenal.pumpT > 0 ? Math.sin((1 - arsenal.pumpT / 0.9) * Math.PI) : 0; b.p.bolt.position.z = 0.04 + e * 0.08; rz += e * 0.15; }
   if (b.p.slide) b.p.slide.position.z = (b.p.slide.userData.z0 ?? -0.06) + Math.max(0, arsenal.cooldown) * 0.4;
   if (b.p.barrels) b.p.barrels.rotation.z += dt * arsenal.spin * 50;
