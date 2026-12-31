@@ -67,7 +67,7 @@ const TRIPO = {
   juggernaut: { model: 'juggernaut', h: 3.0, attack: 'shoot', muzzle: ['R_Hand', 0, 0, 0.3], pods: ['Spine02', 0.55, 0.45, -0.2] },
   spitter:    { model: 'spitter', h: 1.95, attack: 'slash', muzzle: ['R_Hand', 0, 0, 0.15], sac: ['R_Forearm', 0, 0, 0.04] },
   ripper:     { model: 'ripper', h: 1.25, quad: true },
-  volatile:   { model: 'ripper', h: 0.85, quad: true, core: true, tint: 0xff7020 },
+  volatile:   { model: 'volatile', h: 1.2, static: true, walker: true, core: [0.62, 0.2] }, // a three-legged walking mine
 };
 // Each later mission brings its own creatures: one rigged model plays several roles (scaled and tinted), and models with
 // no rig (floating things, the trench boss) are animated in code instead. 'static' models keep the original procedural
@@ -80,8 +80,8 @@ const TRIPO_SETS = {
     ripper: BIPED('veilborn', 1.7, { tint: 0xb040ff }),
     juggernaut: BIPED('veilborn', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x5010a0, wide: 1.35 }),
     wasp: { model: 'drifter', h: 1.0, static: true },
-    hive: { model: 'drifter', h: 2.0, static: true, tint: 0xff50c0 },
-    volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0xff7020 },
+    hive: { model: 'brooddrifter', h: 1.25, static: true, long: 1 },
+    volatile: { model: 'sporemine', h: 0.95, static: true, lift: 0.45, core: [0.55, 0.2] },
   },
   ashfall: {
     trooper: BIPED('ghoul', 1.9),
@@ -97,7 +97,7 @@ const TRIPO_SETS = {
     juggernaut: BIPED('deepone', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x103050, wide: 1.4 }),
     wasp: { model: 'drifter', h: 1.0, static: true, tint: 0x20e0c0 },
     hive: { model: 'drifter', h: 2.0, static: true, tint: 0x20a0ff },
-    volatile: { model: 'drifter', h: 0.8, static: true, lift: 0.45, core: true, tint: 0x40ffd0 },
+    volatile: { model: 'bloommine', h: 1.0, static: true, lift: 0.4, core: [0.55, 0.2] },
     colossus: { model: 'mother', h: 7.0, static: true, heavy: true, rig: true },
   },
 };
@@ -110,6 +110,12 @@ function tripoFor(typeId) {
 }
 // Tripo's 'shoot' preset is a dive into a sideways kneel, so shooters keep their gait and fire straight ahead instead.
 const CLIP_STATE = { idle: 'Idle', walk: 'Walking', run: 'Running', slash: 'Punch', fall: 'Death', 'preset:quadruped:walk': 'Walking' };
+// Floaters and walkers: spheres around the model where it is really drawn (its underside sits 'lift' above the enemy's position).
+function staticHits(C) {
+  const h = C.h, y = (C.lift || 0) + h * 0.52, H = [[0, y + h * 0.06, h * 0.3, h * 0.22, 'head'], [0, y, 0, h * 0.5, 'body']];
+  if (C.long) H.push([0, y, C.long * h * 0.75, h * 0.4, 'body'], [0, y, -C.long * h * 0.75, h * 0.35, 'body']), H[0][2] = C.long * h * 1.05;
+  return H;
+}
 function tripoHits(C, h) {
   if (C.quad) return [[0, 0.78 * h, 0.3 * h, 0.2 * h, 'head'], [0, 0.6 * h, -0.02 * h, 0.36 * h, 'body'], [0, 0.3 * h, 0, 0.32 * h, 'body']];
   const w = C.wide || (C.model === 'juggernaut' ? 1.35 : 1);
@@ -163,8 +169,8 @@ function buildStatic(C, mats, P, procedural) {
   m.scale.setScalar(k); m.position.y = -A0.minY * k; m.rotation.y = C.rot ?? -Math.PI / 2; // Tripo models face +X
   m.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = !anim; o.material = mats.body; } });
   holder.add(m);
-  if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * h, 16, 12), mats.eye); P.core.position.set(0, h * 0.25, 0); holder.add(P.core); }
-  P.tripoModel = null; P.staticModel = holder; P.staticH = h; P.staticPh = Math.random() * 10;
+  if (C.core) { P.core = new THREE.Mesh(new THREE.SphereGeometry(C.core[1] * h, 16, 12), mats.eye); P.core.position.set(0, h * C.core[0], 0); /* buried in the body until it swells to blow */ holder.add(P.core); }
+  P.walker = !!C.walker; P.tripoModel = null; P.staticModel = holder; P.staticH = h; P.staticPh = Math.random() * 10;
   let mixer = { update() {}, timeScale: 1 };
   if (C.rig) P.mother = makeMotherRig(m, holder); // she is posed in code: Tripo's clip creases her front tentacles
   if (anim && !P.mother) { // a rigged floater (the drifter's tentacles): loop its one clip, a little out of step with the others
@@ -179,6 +185,12 @@ function updateStatic(e, dt, spd) {
   const fz = e.frozen > 0 ? 0 : 1;
   const at = fz ? (e.stun > 0 ? dt * 0.2 : dt) : 0;
   e.P.robot.mixer.update(at); if (e.P.mother) e.P.mother.update(at);
+  if (e.P.walker) { // stumps along on stiff legs: a hop and a roll per step, planted when it stops
+    const w = Math.min(1, spd / 3) * fz; e.stepT = (e.stepT || 0) + dt * (4 + spd * 1.6) * fz;
+    m.position.y = Math.abs(Math.sin(e.stepT)) * 0.09 * w;
+    m.rotation.z = Math.cos(e.stepT) * 0.13 * w; m.rotation.x = damp(m.rotation.x, 0.12 * w, 6, dt); m.rotation.y = Math.sin(e.stepT) * 0.12 * w;
+    return;
+  }
   m.position.y = (m.userData.y0 ??= m.position.y) + Math.sin(t * (heavy ? 0.8 : 2.2)) * h * (heavy ? 0.015 : 0.06) * fz;
   const br = 1 + Math.sin(t * (heavy ? 1.1 : 3.1)) * (heavy ? 0.02 : 0.05) * fz;
   m.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
@@ -591,7 +603,7 @@ export function spawn(typeId, pos, opts = {}) {
     alive: true, spawnT: T.flying ? 0.6 : 1.0, center: new THREE.Vector3(), strafe: Math.random() < 0.5 ? -1 : 1, strafeT: rand(1, 3),
     losT: 0, los: false, hoverY: T.flying ? Math.min(rand(3.5, 6.5), flyMax()) : 0, walk: Math.random() * 10, lastHit: -10, children: 0, parent: opts.parent || null,
     burst: 0, aimT: 0, phase: 1, attack: null, attackT: 0, padCd: 0, hitPlayerCd: 0, speedMul: elite?.id === 'swift' ? 1.5 : 1, regenDelay: 0,
-    hitSpheres: (TR && !TR.static ? tripoHits(TR, TR.h) : TR ? (NEW ? NEW_HIT[typeId] : HIT[typeId]) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
+    hitSpheres: (TR && !TR.static ? tripoHits(TR, TR.h) : TR && !TR.heavy ? staticHits(TR) : TR ? (NEW ? NEW_HIT[typeId] : HIT[typeId]) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
   };
   if (elite?.id === 'shielded') {
     const bub = new THREE.Mesh(new THREE.SphereGeometry(T.h * 0.65, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 2.5), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));

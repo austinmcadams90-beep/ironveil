@@ -25,7 +25,7 @@ const TEXTURES = ['concrete_floor_worn_001', 'metal_plate_02', 'factory_wall', '
 // Weapons with a scanned-style model (made with Tripo from concept art); the rest use procedural models.
 export const GUN_MODELS = ['pistol', 'smg', 'rifle', 'shotgun', 'sniper', 'plasma', 'rocket', 'launcher', 'rail', 'flame', 'tesla', 'cryo', 'minigun'];
 // Enemies made with Tripo from concept art, rigged and animated there (clips: idle, walk, run, attack, fall).
-export const ENEMY_MODELS = ['trooper', 'juggernaut', 'spitter', 'ripper'];
+export const ENEMY_MODELS = ['trooper', 'juggernaut', 'spitter', 'ripper', 'volatile'];
 const MODELS = ['old_military_crate', 'barrel_03', 'propane_tank', 'utility_box_01', 'portable_generator', 'modular_industrial_pipes_01'];
 
 // binary assets (robot .glb, sky .hdr) are shipped base64-wrapped in JSON so the artifact host can serve them
