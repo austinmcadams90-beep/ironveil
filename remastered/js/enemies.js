@@ -69,32 +69,32 @@ const TRIPO = {
   ripper:     { model: 'ripper', h: 1.25, quad: true },
   volatile:   { model: 'volatile', h: 1.2, static: true, walker: true, core: [0.62, 0.2] }, // a three-legged walking mine
 };
-// Each later mission brings its own creatures: one rigged model plays several roles (scaled and tinted), and models with
+// Each later mission brings its own creatures: every role has its own model, and models with
 // no rig (floating things, the trench boss) are animated in code instead. 'static' models keep the original procedural
 // archetype's parts (hidden) so that type's AI still has its rotors, arms and gun mounts to drive.
 const BIPED = (model, h, x = {}) => ({ model, h, muzzle: ['R_Hand', 0, 0, 0.12], ...x });
 const TRIPO_SETS = {
   veil: {
     trooper: BIPED('veilborn', 2.05),
-    spitter: BIPED('veilborn', 1.9, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x30ffa0 }),
-    ripper: BIPED('veilborn', 1.7, { tint: 0xb040ff }),
-    juggernaut: BIPED('veilborn', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x5010a0, wide: 1.35 }),
+    spitter: BIPED('acolyte', 2.15, { sac: ['R_Forearm', 0, 0, 0.04] }),
+    ripper: BIPED('veilstalker', 1.85),
+    juggernaut: BIPED('veilbrute', 3.2, { pods: ['Spine02', 0.55, 0.45, -0.2], wide: 1.7 }),
     wasp: { model: 'drifter', h: 1.0, static: true },
     hive: { model: 'brooddrifter', h: 1.25, static: true, long: 1 },
     volatile: { model: 'sporemine', h: 0.95, static: true, lift: 0.45, core: [0.55, 0.2] },
   },
   ashfall: {
     trooper: BIPED('ghoul', 1.9),
-    spitter: BIPED('ghoul', 1.85, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x60ff30 }),
+    spitter: BIPED('glowspitter', 1.9, { sac: ['Head', 0, -0.05, 0.04] }),
     ripper: { model: 'hound', h: 1.3, quad: true, rot: 0, alt: BIPED('ghoul', 1.75, { tint: 0xc08060 }) }, // a mutant hound (a feral ghoul if it can't load)
-    volatile: BIPED('ghoul', 1.6, { core: true, tint: 0x80ff20 }),
-    juggernaut: BIPED('ghoul', 3.2, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x506030, wide: 1.4 }),
+    volatile: BIPED('bloater', 1.85, { core: true, wide: 1.8 }),
+    juggernaut: BIPED('behemoth', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], wide: 1.8 }),
   },
   abyss: {
     trooper: BIPED('deepone', 2.0),
-    spitter: BIPED('deepone', 1.9, { sac: ['R_Forearm', 0, 0, 0.04], tint: 0x30ffd0 }),
-    ripper: BIPED('deepone', 1.7, { tint: 0x2060ff }),
-    juggernaut: BIPED('deepone', 3.3, { pods: ['Spine02', 0.55, 0.45, -0.2], tint: 0x103050, wide: 1.4 }),
+    spitter: BIPED('brinecaster', 2.05, { sac: ['R_Forearm', 0, 0, 0.04] }),
+    ripper: BIPED('trenchstalker', 1.85),
+    juggernaut: BIPED('abyssalhulk', 3.3, { spread: [0.45, 0.3], stiff: ['R_Forearm', 'R_ForearmTwist01', 'R_ForearmTwist02', 'R_Hand'], pods: ['Spine02', 0.55, 0.45, -0.2], wide: 1.8 }),
     wasp: { model: 'lantern', h: 1.0, static: true, long: 0.7 },
     hive: { model: 'broodqueen', h: 1.3, static: true, long: 1 },
     volatile: { model: 'bloommine', h: 1.0, static: true, lift: 0.4, core: [0.55, 0.2] },
@@ -155,6 +155,8 @@ function buildTripo(C, mats, P) {
     const spine = Object.keys(bones).find((n) => /Spine/i.test(n)) || Object.keys(bones)[0];
     P.core = att(new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), mats.eye), spine, new THREE.Vector3(0, -0.12, 0.05));
   }
+  if (C.spread) P.spread = [['R_Upperarm', -C.spread[0]], ['L_Upperarm', C.spread[1]]].map(([n, a]) => [bones[n], a]).filter(([b]) => b);
+  if (C.stiff) P.stiff = C.stiff.filter((n) => bones[n]).map((n) => [bones[n], bones[n].quaternion.clone(), bones[n].quaternion.clone()]); // hold these as sculpted (a great claw doesn't bend like a wrist)
   robotPlay({ P }, 'Idle');
   return g;
 }
@@ -223,6 +225,19 @@ function robotPlay(e, name, fade = 0.2) {
   R.cur = name;
 }
 const _bw = new THREE.Vector3();
+// Broad creatures: hold the arms out from the body so a big claw or fist isn't buried in the thigh (the clips are made for slim humans).
+const _sq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _ax = new THREE.Vector3();
+function unspread(P) { if (P.stiff) for (const o of P.stiff) o[0].quaternion.copy(o[2]); if (P.spread) for (const o of P.spread) if (o[2]) o[0].quaternion.copy(o[2]); } // the mixer skips tracks that haven't changed, so undo first
+function spreadArms(P) {
+  if (P.stiff) for (const [b, q, was] of P.stiff) { was.copy(b.quaternion); b.quaternion.copy(q); }
+  if (!P.spread) return;
+  P.tripoModel.updateMatrixWorld(true);
+  for (const o of P.spread) { const [b, a] = o; (o[2] ||= new THREE.Quaternion()).copy(b.quaternion); // turn the upper arm about the body's own front-back axis
+    _ax.set(1, 0, 0).transformDirection(P.tripoModel.matrixWorld);
+    b.parent.getWorldQuaternion(_pq); _ax.applyQuaternion(_pq.invert());
+    b.quaternion.premultiply(_sq.setFromAxisAngle(_ax, a));
+  }
+}
 function updateAttachments(e) {
   if (!e.P.attach) return;
   for (const a of e.P.attach) { a.b.getWorldPosition(_bw); e.group.worldToLocal(_bw); a.obj.position.copy(_bw).add(a.off); }
@@ -235,12 +250,15 @@ function updateRobot(e, dt, spd) {
   else if (!e.grounded && !e.T.flying) want = 'Jump';
   else if (spd > 3.6) want = 'Running';
   else if (spd > 0.35) want = 'Walking';
+  if (want === 'Running' && !R.actions.Running) want = 'Walking'; // the heavies and casters have no run
   robotPlay(e, want);
   if (R.actions.Running) R.actions.Running.timeScale = clamp(spd / 6, 0.7, 1.6);
   if (R.actions.Walking) R.actions.Walking.timeScale = clamp(spd / 2.2, 0.6, 1.5);
   if (R.static) { updateStatic(e, dt, spd); return; }
   if (R.tripo) tripoStride(e, dt, spd);
+  unspread(e.P);
   R.mixer.update(e.frozen > 0 ? 0 : e.stun > 0 ? dt * 0.2 : dt);
+  spreadArms(e.P);
   updateAttachments(e);
 }
 
@@ -605,6 +623,11 @@ export function spawn(typeId, pos, opts = {}) {
     burst: 0, aimT: 0, phase: 1, attack: null, attackT: 0, padCd: 0, hitPlayerCd: 0, speedMul: elite?.id === 'swift' ? 1.5 : 1, regenDelay: 0,
     hitSpheres: (TR && !TR.static ? tripoHits(TR, TR.h) : TR && !TR.heavy ? staticHits(TR) : TR ? (NEW ? NEW_HIT[typeId] : HIT[typeId]) : NEW ? NEW_HIT[typeId] : RB ? ROBOT_HIT(RB.h) : HIT[typeId]).map(h => ({ x: h[0] * scale, y: h[1] * scale, z: h[2] * scale, r: h[3] * scale, part: h[4], w: new THREE.Vector3() })),
   };
+  const fit = TR && !TR.static && ASSETS.enemies[TR.model].spheres;
+  if (fit) { // humanoids: hit areas ride on the skeleton
+    const bones = {}, k = TR.h / ASSETS.enemies[TR.model].height * scale; P.tripoModel.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+    e.hitSpheres = fit.map((h) => ({ bone: bones[h.bone], c: h.c, r: h.r * k, part: h.part, w: new THREE.Vector3() }));
+  }
   if (elite?.id === 'shielded') {
     const bub = new THREE.Mesh(new THREE.SphereGeometry(T.h * 0.65, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.8, 2.5), transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
     bub.position.y = T.h * 0.5; group.add(bub); P.bubble = bub;
@@ -613,7 +636,7 @@ export function spawn(typeId, pos, opts = {}) {
   group.position.copy(e.pos);
   if (!T.flying) group.position.y = -T.h * scale;
   group.rotation.y = e.yaw;
-  G.scene.add(group);
+  G.scene.add(group); if (fit) group.updateMatrixWorld(true);
   list.push(e);
   if (opts.silent) { e.spawnT = 0; return e; }
   if (T.boss) { A.sfxRoar(pos, 1.8); G.hud && G.hud.boss(e); }
@@ -627,7 +650,8 @@ function updateSpheres(e) {
   const c = Math.cos(e.yaw), s = Math.sin(e.yaw);
   const big = G.cheats.bighead ? 2.6 : 1;
   for (const h of e.hitSpheres) {
-    h.w.set(e.group.position.x + h.x * c + h.z * s, e.group.position.y + h.y, e.group.position.z - h.x * s + h.z * c);
+    if (h.bone) h.w.copy(h.c).applyMatrix4(h.bone.matrixWorld);
+    else h.w.set(e.group.position.x + h.x * c + h.z * s, e.group.position.y + h.y, e.group.position.z - h.x * s + h.z * c);
     h.rr = h.part === 'head' ? h.r * big : h.r;
   }
   const b = e.hitSpheres[1] || e.hitSpheres[0];
@@ -1391,7 +1415,7 @@ export function updateEnemies(dt0) {
   // robot corpses: finish the death animation, then sink into the floor
   for (let i = corpses.length - 1; i >= 0; i--) {
     const c = corpses[i]; c.t -= dt0;
-    c.e.P.robot.mixer.update(dt0); updateAttachments(c.e);
+    unspread(c.e.P); c.e.P.robot.mixer.update(dt0); updateAttachments(c.e);
     if (c.e.P.mother) { c.e.P.mother.update(dt0); if (c.t < 2.5) c.e.group.position.y -= dt0 * 0.9; }
     if (c.tip) { c.e.group.rotation.z = Math.min(1.5, c.e.group.rotation.z + dt0 * 4); c.e.P.robot.mixer.timeScale = 0; }
     if (c.e.T.flying && c.e.group.position.y > 0.4) c.e.group.position.y = Math.max(0.4, c.e.group.position.y - dt0 * 7); // drifters drop out of the air

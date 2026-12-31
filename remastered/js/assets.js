@@ -95,6 +95,30 @@ export async function loadAssets(onProgress = () => { }) {
 }
 
 
+// Hit areas for a rigged humanoid: one sphere per bone, fitted to the skin that bone moves, so shots land on whatever
+// shape the creature has and follow its limbs. Centres are in each bone's own space, radii in model units.
+function fitBoneSpheres(scene) {
+  let sm = null; scene.traverse((o) => { if (o.isSkinnedMesh && !sm) sm = o; }); if (!sm) return null;
+  const P = sm.geometry.attributes.position, J = sm.geometry.attributes.skinIndex, W = sm.geometry.attributes.skinWeight, sk = sm.skeleton;
+  const own = sk.bones.map(() => []), get = (a, i, k) => (k === 0 ? a.getX(i) : k === 1 ? a.getY(i) : k === 2 ? a.getZ(i) : a.getW(i));
+  for (let i = 0; i < P.count; i++) {
+    let b = 0; for (let k = 1; k < 4; k++) if (get(W, i, k) > get(W, i, b)) b = k;
+    own[get(J, i, b)].push(new THREE.Vector3().fromBufferAttribute(P, i).applyMatrix4(sm.bindMatrix));
+  }
+  const out = [];
+  own.forEach((vs, i) => {
+    const name = sk.bones[i].name; if (vs.length < P.count * 0.006) return;
+    const c = vs.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(vs.length);
+    const d = vs.map((v) => v.distanceTo(c)).sort((a, b) => a - b);
+    out.push({ bone: name, c: c.applyMatrix4(sk.boneInverses[i]), r: d[Math.floor(d.length * 0.72)], part: 'body' });
+  });
+  // whichever bone carries the most skin counts as the head (some short-necked creatures hang theirs on the neck bones) and the chest
+  const first = (names) => names.map((n) => out.find((o) => o.bone === n)).find(Boolean);
+  const head = first(['Head', 'NeckTwist02', 'NeckTwist01']), chest = first(['Spine02', 'Spine01', 'Waist', 'Pelvis', 'Hip']);
+  if (!chest) return null;
+  if (head) head.part = 'head';
+  return [...(head ? [head] : [{ ...chest, r: 0.001 }]), chest, ...out.filter((o) => o !== head && o !== chest)]; // [1] is the point the game aims at
+}
 // One creature model (base64 .glb from Tripo, rigged + animated, or static), loaded when a mission needs it.
 const _gl = new GLTFLoader();
 function loadEnemy(id) {
@@ -106,19 +130,25 @@ function loadEnemy(id) {
       if (!g.animations.length) { g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; } }); }
       g.scene.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(g.scene, true);
+      let spheres = null; const hip = g.scene.getObjectByName('Hip');
+      if (hip && hip.isBone && g.animations.some((c) => c.name === 'idle')) { // humanoids: stand the hips over the origin, where the game aims and tests hits
+        const w = hip.getWorldPosition(new THREE.Vector3()), mid = new THREE.Group(); mid.name = 'centred';
+        mid.add(...g.scene.children); g.scene.add(mid); mid.position.set(-w.x, 0, -w.z); g.scene.updateMatrixWorld(true);
+        spheres = fitBoneSpheres(g.scene);
+      }
       // Keep the clips in place: the creature moves by game logic, not by the animation's root motion. Tripo's clips carry
       // the hips forward (run/walk/shoot travel up to ~3 m a loop), so pin the horizontal part of the hip and root tracks to
-      // their first key and keep only the vertical part (bobbing, crouching, falling down).
+      // the rest pose (each clip starts from a different spot, up to a metre off) and keep only the vertical part (bobbing, crouching, falling down).
       const bones = {}; g.scene.traverse((o) => { if (o.isBone) bones[o.name] = o; });
       const up = new THREE.Vector3(), inv = new THREE.Matrix4(), k = new THREE.Vector3(), h0 = new THREE.Vector3();
       for (const clip of g.animations) for (const tr of clip.tracks) {
         const [name, prop] = tr.name.split('.'); const b = bones[name];
         if (prop !== 'position' || !b || (b.parent && b.parent.isBone && !(b.parent.parent && !b.parent.parent.isBone))) continue; // top bone and its children only
         inv.copy(b.parent.matrixWorld).invert(); up.set(0, 1, 0).transformDirection(inv); // world up, in the track's own frame
-        const v = tr.values; h0.fromArray(v, 0); h0.addScaledVector(up, -h0.dot(up));
+        const v = tr.values; h0.copy(b.position); h0.addScaledVector(up, -h0.dot(up));
         for (let i = 0; i < v.length; i += 3) { const d = k.fromArray(v, i).dot(up); k.copy(up).multiplyScalar(d).add(h0); k.toArray(v, i); }
       }
-      ASSETS.enemies[id] = { scene: g.scene, animations: g.animations, material: mat, height: box.max.y - box.min.y, minY: box.min.y, box };
+      ASSETS.enemies[id] = { scene: g.scene, animations: g.animations, material: mat, height: box.max.y - box.min.y, minY: box.min.y, box, spheres };
     }).catch((err) => { ASSETS.failed.push(id + ' model'); console.warn('IRONVEIL: enemy model failed to load, using the procedural one:', id, err); });
 }
 

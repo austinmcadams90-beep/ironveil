@@ -41,7 +41,7 @@ export const ALL_LEVELS = [
     brief: 'The freight lift ran down to Foundry 9\'s cargo rail, and the rail threw you into orbit, onto the hull of the Veil: the alien ship that has been steering the foundry\'s machines. Its crew are not machines. Pull three nav shards from its star-chart chambers, take the airlock sigil and get to an escape pod.',
     outro: 'The nav shards hold the Veil\'s flight log. It has been here before: thirty years ago it dropped a scout pod onto the Kharon reactor. The meltdown was no accident, and the pod is still down there, still transmitting.',
     objective: { item: 'NAV SHARD', verb: 'Pull', count: 3, exit: 'Reach the escape pod', key: 'AIRLOCK SIGIL' },
-    enemySet: 'veil', enemyModels: ['veilborn', 'drifter', 'brooddrifter', 'sporemine'], art: 'assets/art/veil.jpg',
+    enemySet: 'veil', enemyModels: ['veilborn', 'acolyte', 'veilstalker', 'veilbrute', 'drifter', 'brooddrifter', 'sporemine'], art: 'assets/art/veil.jpg',
     theme: {
       sky: [[0.08, 0.1, 0.3], [0.03, 0.02, 0.1], [0.0, 0.0, 0.02]], space: 1, fog: 0x0c0818, fogD: 0.02, hemi: [0x8a70d0, 0x10081a, 0.7], sun: [0xbfd4ff, 1.5],
       floor: 0x6a6080, wall: [70, 50, 96], accent: 0x30e0ff, accent2: 0xb050ff, light: 0x9ab0ff, weather: 'motes', deco: 'alien', ceiling: null,
@@ -76,7 +76,7 @@ export const ALL_LEVELS = [
     brief: 'The escape pod came down where the Veil\'s scout pod did, inside the Kharon exclusion zone. Thirty years of its radiation have turned everything that lived here into something else. The isotope cells that powered Foundry 9 were mined from this reactor. Recover three of the pod\'s isotope cells, find the reactor access card and reach the VTOL.',
     outro: 'The scout pod\'s cells were all tuned to one frequency, aimed straight down: the Hadal Trench, 10,900 metres under the Pacific. Something at the bottom of the sea has been calling the Veil home. That is where this ends.',
     objective: { item: 'ISOTOPE CELL', verb: 'Recover', count: 3, exit: 'Reach the VTOL', key: 'REACTOR ACCESS CARD' },
-    enemySet: 'ashfall', enemyModels: ['ghoul', 'hound'], art: 'assets/art/ashfall.jpg',
+    enemySet: 'ashfall', enemyModels: ['ghoul', 'glowspitter', 'hound', 'bloater', 'behemoth'], art: 'assets/art/ashfall.jpg',
     theme: {
       sky: [[0.75, 0.42, 0.12], [0.3, 0.3, 0.12], [0.08, 0.09, 0.05]], fog: 0x3a3820, fogD: 0.026, hemi: [0xc0b080, 0x2a2814, 0.75], sun: [0xffc080, 1.25],
       floor: 0x8a8670, wall: [110, 100, 80], accent: 0x8aff30, accent2: 0xffa030, light: 0xffd090, weather: 'ash', deco: 'fallout', ceiling: null,
@@ -111,7 +111,7 @@ export const ALL_LEVELS = [
     brief: 'A flooded research station clings to an alien spire at the bottom of the Hadal Trench. Under it sleeps the thing that called the Veil to Earth: the Mother. Plant demolition charges on three resonance pylons to cut its signal, then breach its chamber and kill it. The bathysphere surfaces when it dies.',
     outro: 'The Mother is dead and the signal has gone silent. Far above, the Veil is breaking orbit, and every machine in Foundry 9 has stopped where it stood.',
     objective: { item: 'RESONANCE PYLON', verb: 'Plant charges on', count: 3, exit: 'Reach the bathysphere', boss: true },
-    enemySet: 'abyss', enemyModels: ['deepone', 'lantern', 'broodqueen', 'bloommine', 'mother'], art: 'assets/art/abyss.jpg',
+    enemySet: 'abyss', enemyModels: ['deepone', 'brinecaster', 'trenchstalker', 'abyssalhulk', 'lantern', 'broodqueen', 'bloommine', 'mother'], art: 'assets/art/abyss.jpg',
     theme: {
       sky: null, fog: 0x04161c, fogD: 0.03, hemi: [0x40a0b0, 0x020a10, 0.7], sun: [0x80e0ff, 0.5],
       floor: 0x506a70, wall: [40, 70, 80], accent: 0x20ffd0, accent2: 0x40a0ff, light: 0x60e0ff, weather: 'bubbles', deco: 'abyss', ceiling: 0x10282e,
