@@ -2,12 +2,14 @@
 
 A first-person shooter that runs in the browser (desktop and mobile), built with [three.js](https://threejs.org/).
 
-**Play now:** https://austinmcadams90-beep.github.io/ironveil/ ([remastered](https://austinmcadams90-beep.github.io/ironveil/remastered/) · [classic](https://austinmcadams90-beep.github.io/ironveil/classic/))
+### ▶ [Play IRONVEIL now](https://austinmcadams90-beep.github.io/ironveil/)
+
+[![IRONVEIL](remastered/assets/art/abyss.jpg)](https://austinmcadams90-beep.github.io/ironveil/)
 
 | Folder | What it is |
 |---|---|
-| [`classic/`](classic/) | The full 4-mission campaign: Outer Works, Sublevel 3, Kessel Station and The Core (Overmind boss). Procedural graphics. |
-| [`remastered/`](remastered/) | A new four-mission campaign built with real assets: **Outer Works** (a rain-soaked war foundry), **The Veil** (a derelict alien vessel in high orbit), **Ashfall** (the radioactive Kharon exclusion zone) and **The Drowned Spire** (an alien spire at the bottom of the Hadal Trench, with a boss fight against the Mother). Each mission has its own scanned PBR materials, sky, weather, set dressing and key art, and its own enemies: 3D models generated, rigged and animated with Tripo from original concept art. All 13 weapons are Tripo models too, with a pause-screen Armory where you can inspect and test-fire each one. Narrated, skippable story scenes open the game, introduce each mission's enemies, weapons and objective, and close the campaign. Any mission can be played on its own from Mission Select. |
+| [`remastered/`](remastered/) | **The current game.** A four-mission campaign built with real assets: **Outer Works** (a rain-soaked war foundry), **The Veil** (a derelict alien vessel in high orbit), **Ashfall** (the radioactive Kharon exclusion zone) and **The Drowned Spire** (an alien spire at the bottom of the Hadal Trench, with a boss fight against the Mother). Each mission has its own scanned PBR materials, sky, weather, set dressing and key art, and its own enemies: 3D models generated, rigged and animated with Tripo from original concept art. All 13 weapons are Tripo models too, with a pause-screen Armory where you can inspect and test-fire each one. Narrated, skippable story scenes open the game, introduce each mission's enemies, weapons and objective, and close the campaign. Any mission can be played on its own from Mission Select. |
+| [`classic/`](classic/) | The older first version with procedural graphics, kept for reference ([play it](https://austinmcadams90-beep.github.io/ironveil/classic/)). |
 
 Both versions include 13 weapons, room-by-room encounters, objectives, a local map and pause-screen mission map, recorded sound effects, touch controls with auto-fire on phones, and hidden cheat codes.
 
@@ -16,7 +18,7 @@ Both versions include 13 weapons, room-by-room encounters, objectives, a local m
 The games load ES modules and asset files, so they need a local web server (opening `index.html` directly from disk will not work):
 
 ```bash
-cd remastered        # or: cd classic
+cd remastered
 python3 -m http.server 8000
 ```
 
