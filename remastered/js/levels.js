@@ -111,14 +111,14 @@ export const ALL_LEVELS = [
     brief: 'A flooded research station clings to an alien spire at the bottom of the Hadal Trench. Under it sleeps the thing that called the Veil to Earth: the Mother. Plant demolition charges on three resonance pylons to cut its signal, then breach its chamber and kill it. The bathysphere surfaces when it dies.',
     outro: 'The Mother is dead and the signal has gone silent. Far above, the Veil is breaking orbit, and every machine in Foundry 9 has stopped where it stood.',
     objective: { item: 'RESONANCE PYLON', verb: 'Plant charges on', count: 3, exit: 'Reach the bathysphere', boss: true },
-    enemySet: 'abyss', enemyModels: ['deepone', 'drifter', 'bloommine', 'mother'], art: 'assets/art/abyss.jpg',
+    enemySet: 'abyss', enemyModels: ['deepone', 'lantern', 'broodqueen', 'bloommine', 'mother'], art: 'assets/art/abyss.jpg',
     theme: {
       sky: null, fog: 0x04161c, fogD: 0.03, hemi: [0x40a0b0, 0x020a10, 0.7], sun: [0x80e0ff, 0.5],
       floor: 0x506a70, wall: [40, 70, 80], accent: 0x20ffd0, accent2: 0x40a0ff, light: 0x60e0ff, weather: 'bubbles', deco: 'abyss', ceiling: 0x10282e,
       tex: { floor: 'coral_ground_02', wall: 'coral_stone_wall', pillar: 'green_metal_rust', plate: 'metal_grate_rusty', door: 'rusty_metal_shutter' },
       tint: { floor: 0x7a9aa0, wall: 0x6a8a94, pillar: 0x9ab0b0, door: 0x8aa0a8 },
     },
-    skin: { body: 0x1a3a44, dark: 0x061014, eye: 0x20ffd0, rim: 0x30e0ff, extra: null, names: { trooper: 'DEEP ONE', spitter: 'BRINE CASTER', ripper: 'TRENCH STALKER', juggernaut: 'ABYSSAL HULK', wasp: 'LANTERN JELLY', hive: 'BROOD JELLY', volatile: 'BLOOM MINE', colossus: 'THE MOTHER' } },
+    skin: { body: 0x1a3a44, dark: 0x061014, eye: 0x20ffd0, rim: 0x30e0ff, extra: null, names: { trooper: 'DEEP ONE', spitter: 'BRINE CASTER', ripper: 'TRENCH STALKER', juggernaut: 'ABYSSAL HULK', wasp: 'LANTERN MAW', hive: 'BROOD QUEEN', volatile: 'BLOOM MINE', colossus: 'THE MOTHER' } },
     music: 0.5, ambience: 'amb_hive',
     rooms: [
       { name: 'MOON POOL', x: 2, y: 12, w: 5, h: 5, start: true, items: ['ammo', 'health'] },
